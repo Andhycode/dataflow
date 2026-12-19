@@ -1,0 +1,15 @@
+# File environment lokal (jangan di-commit)
+.env
+backend/.env
+
+# Build dan hasil test Go
+backend/bin/
+backend/coverage.out
+coverage.out
+
+# Dependency & build frontend (tahap berikutnya)
+node_modules/
+frontend/dist/
+
+# Editor/OS
+.DS_Store

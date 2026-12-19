@@ -1,0 +1,160 @@
+# AGENTS.md — DataFlow
+
+Panduan singkat untuk agen/AI dan kontributor yang bekerja di repository ini.
+Baca dokumen ini sebelum mengubah kode.
+
+## Tentang Project
+
+DataFlow adalah aplikasi high-performance data management untuk persiapan
+tes PKL. Fokus utamanya adalah pengelolaan dataset berukuran besar dengan
+response API yang cepat.
+
+**Target utama:** dataset 1,5 juta record dengan response API maksimal 3 detik.
+
+## Stack
+
+| Bagian    | Teknologi                              |
+|-----------|----------------------------------------|
+| Frontend  | React + TypeScript + Vite (npm)        |
+| Backend   | Go + Gin                               |
+| Database  | PostgreSQL                             |
+| Driver    | pgx                                    |
+| Auth      | JWT                                    |
+| Testing   | Go `testing` dan k6                    |
+| Runtime   | Native di Linux, **tanpa Docker**      |
+
+## Kondisi Environment (dicek 2026-12-19)
+
+- OS: Linux Mint 22.3 (Zena), kernel 6.8.0
+- CPU: AMD A4-9125, 2 core online
+- RAM: ±3,2 GiB total (swap 6,4 GiB), disk root masih tersedia ±38 GiB
+- Go 1.22.2
+- Node v24.21.0, npm 12.2.1 (pnpm/yarn tidak tersedia)
+- PostgreSQL 16.16, cluster `16/main` online di `127.0.0.1:5432` (systemd)
+- `psql` tersedia; binary server (`postgres`, `pg_ctl`) tidak di PATH
+- `postgresql-contrib` + ekstensi `pg_trgm` tersedia (belum dibuat di DB)
+- Koneksi `psql` ke `127.0.0.1` meminta password; database/role dev belum ada
+- Git 2.43.0
+- k6 **belum terpasang**
+
+Catat perubahan environment penting di bagian ini bila relevan.
+
+## Aturan Wajib
+
+1. **Native, tanpa Docker.** Jangan menambah Dockerfile, docker-compose, atau
+   dependency yang membutuhkan container.
+2. **Ringan dan sederhana.** Mesin hanya 2 core dan RAM ±4 GiB. Hindari
+   framework berat, ORM, message broker, atau layanan tambahan yang belum
+   jelas kebutuhannya. Tanya dulu sebelum menambah dependency besar.
+3. **Jangan over-engineering.** Mulai dari solusi paling sederhana yang
+   memenuhi kebutuhan. Buat abstraksi hanya jika sudah ada kebutuhan nyata.
+4. **Ikuti urutan roadmap** di `docs/roadmap.md`. Jangan melompati tahap atau
+   membangun fitur yang belum diminta.
+5. **Perubahan kecil dan terfokus.** Jangan membuat scaffold seluruh aplikasi
+   sekaligus kecuali diminta.
+6. **Konsisten dengan kode sekitar.** Ikuti penamaan, struktur folder, dan
+   pola yang sudah ada.
+
+## Aturan Backend (Go + Gin + pgx)
+
+- Gunakan `pgx` (pgxpool) langsung, **tanpa ORM**.
+- Semua query wajib **parameterized** (`$1`, `$2`, ...). Dilarang menyusun SQL
+  dengan konkatenasi input pengguna.
+- Query list wajib **paginated** dan memiliki batas maksimum `limit`.
+  Tidak boleh ada endpoint yang mengembalikan seluruh 1,5 juta record.
+- Hindari `SELECT *` pada tabel besar; pilih kolom yang dibutuhkan saja.
+- Jangan jalankan `COUNT(*)` penuh pada setiap request list kecuali sudah
+  diukur aman. Utamakan keyset/cursor pagination atau count yang di-cache.
+- Semua kolom yang dipakai untuk filter/sort wajib punya indeks yang sesuai.
+- Gunakan migrasi SQL biasa (file berurutan), bukan auto-migrate diam-diam.
+- Konfigurasi lewat environment variable. **Jangan pernah commit `.env`,
+  secret JWT, atau kredensial database.**
+- JWT: secret dari env, masa berlaku pendek, validasi algoritma secara
+  eksplisit. Password user wajib di-hash (bcrypt/argon2).
+- Connection pool PostgreSQL harus dibatasi (jangan default tak terbatas)
+  karena RAM terbatas.
+- Error API memakai format JSON yang konsisten; jangan bocorkan detail
+  internal/stack trace ke client.
+- Tambahkan middleware log sederhana (method, path, status, durasi).
+
+## Aturan Frontend (React + TypeScript + Vite)
+
+- TypeScript strict; hindari `any` yang tidak perlu.
+- Tabel data besar wajib memakai pagination server-side (dan virtualisasi
+  bila menampilkan banyak baris).
+- Gunakan `fetch` atau HTTP client ringan; jangan menambah state manager besar
+  tanpa alasan.
+- Pisahkan konfigurasi API base URL lewat env Vite (`VITE_*`).
+- Jaga bundle tetap kecil; hindari library UI berat bila komponen sederhana
+  sudah cukup.
+
+## Testing dan Performa
+
+- Unit/integration test backend memakai `go test`.
+- Sebelum mengklaim target performa tercapai, jalankan skenario k6 pada
+  dataset 1,5 juta record dan catat hasilnya (latensi p95/p99, throughput,
+  error rate, spesifikasi mesin).
+- Definisi "response maksimal 3 detik" diukur pada endpoint list utama
+  dengan dataset 1,5 juta record; target awal: p95 < 3 detik di environment
+  lokal. Catat bila ada pengecualian.
+- Jangan mengklaim hasil benchmark tanpa benar-benar menjalankannya.
+
+## Dokumentasi
+
+- `docs/architecture.md` — arsitektur, alur data, strategi performa.
+- `docs/mvp-design.md` — keputusan MVP, endpoint API, skema database, indeks,
+  strategi generator, pagination/search/filter/sort.
+- `docs/roadmap.md` — tahapan pengerjaan dan kriteria selesai.
+- Perbarui dokumentasi bila keputusan arsitektur berubah.
+
+## Rencana Struktur Repository
+
+Struktur berikut **belum dibuat** (baru direncanakan; sesuaikan saat
+implementasi dimulai):
+
+```text
+dataflow/
+├── AGENTS.md
+├── docs/
+│   ├── architecture.md
+│   ├── mvp-design.md
+│   └── roadmap.md
+├── backend/          # Go + Gin + pgx
+│   ├── cmd/api/
+│   ├── cmd/seed/     # generator 1,5 juta record (CopyFrom)
+│   ├── internal/
+│   └── migrations/   # 001_init.sql, 002_records_indexes.sql
+├── frontend/         # React + TS + Vite
+└── tests/
+    └── k6/
+```
+
+## Perintah Umum (diisi saat implementasi dimulai)
+
+```bash
+# Backend
+cd backend
+cp .env.example .env && chmod 600 .env
+go run ./cmd/migrate
+go run ./cmd/api
+go test ./...
+
+# Frontend
+cd frontend && npm install && npm run dev
+cd frontend && npm run build
+
+# Database (contoh, sesuaikan nama db/user)
+psql -h 127.0.0.1 -U postgres -d dataflow
+
+# k6 (setelah dipasang)
+k6 run tests/k6/<skenario>.js
+```
+
+## Definisi Selesai (Definition of Done)
+
+- Perubahan sesuai lingkup tugas dan tetap sederhana.
+- Kode terformat (`gofmt` untuk Go) dan lolos test yang relevan.
+- Tidak ada secret yang ikut ter-commit.
+- Dokumentasi diperbarui bila ada perubahan arsitektur/perilaku.
+- Untuk perubahan yang menyentuh query data besar: sertakan bukti pengukuran
+  (explain analyze atau hasil k6), bukan asumsi.

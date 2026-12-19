@@ -1,0 +1,463 @@
+# Rancangan MVP & Database DataFlow
+
+Status: **keputusan desain (belum diimplementasikan)**.
+Dokumen ini melengkapi `docs/architecture.md` dan `docs/roadmap.md`. Tidak ada
+kode, migrasi, atau dependency yang dibuat pada tahap perencanaan ini.
+
+## 1. Ringkasan Keputusan MVP
+
+| Topik | Keputusan MVP | Alasan |
+|-------|---------------|--------|
+| Tabel data | Satu tabel `records` bersama (tanpa `datasets`) | Sesuai kebutuhan 1,5 juta data dummy; menghindari join dan indeks tambahan |
+| Relasi | `users` berdiri sendiri; `records` tidak punya FK | Data dummy bersifat read-only bersama; otorisasi cukup "harus login" |
+| Akses data | Read-only: list, search, filter, sort, pagination | Fokus performa baca; generator mengisi data, bukan API tulis |
+| Auth | Register, login, `me`; JWT HS256 | Sesuai kebutuhan login, tetap sederhana (tanpa refresh token/role) |
+| Search | Substring case-insensitive pada `name` via `pg_trgm` GIN | Mendukung pencarian potongan kata; ekstensi tersedia di environment |
+| Filter | `category`, `status` | Cukup untuk kebutuhan MVP dan jumlah indeks tetap terkendali |
+| Sort | `created_at` (default), `amount`; arah `asc`/`desc` | Dua pola urutan utama dengan indeks yang jelas |
+| Pagination | Keyset/cursor, `limit` maks 100, tanpa total count | Stabil dan cepat di halaman dalam; menghindari `OFFSET` dan `COUNT(*)` penuh |
+| Generator | Command Go streaming + `pgx.CopyFrom` per batch | Memori tetap kecil; `COPY` jauh lebih cepat dari insert per baris |
+| Frontend produksi | Build statis disajikan backend Go (same-origin) | Satu proses native, tanpa CORS; dev memakai proxy Vite |
+| Token di frontend | Disimpan di `sessionStorage` | Bertahan saat reload tab; trade-off XSS dicatat, bukan cookie/CSRF di MVP |
+
+### Lingkup MVP
+- Autentikasi: register, login, ambil profil sendiri.
+- Tabel `records` berisi 1.500.000 data dummy yang dihasilkan generator.
+- Halaman login/register dan halaman tabel record dengan:
+  - pencarian nama,
+  - filter kategori dan status,
+  - sorting `created_at`/`amount`,
+  - pagination server-side (berikutnya/sebelumnya).
+- Endpoint health check.
+
+### Non-lingkup MVP
+- CRUD record, upload/import CSV, edit/hapus massal.
+- Tabel `datasets`, kepemilikan per user, role/admin, multi-tenant.
+- Refresh token, logout server-side/token revocation.
+- Total record exact per request, cache eksternal (Redis), Elasticsearch.
+- Export data, rate limiting canggih, audit log.
+
+## 2. Evaluasi Rancangan MVP & Endpoint API
+
+Rancangan awal di `docs/architecture.md` menyebut `datasets` dan
+`/api/datasets/:id/records`. Untuk MVP keputusan diubah menjadi satu tabel
+`records` bersama:
+- Kebutuhan hanya satu kumpulan 1,5 juta data dummy.
+- Tidak ada fitur multi-dataset di MVP.
+- Menghapus `dataset_id` dari semua query dan indeks membuat query lebih
+  sederhana dan hemat memori/disk.
+- Bila nanti butuh banyak dataset, tambahkan tabel `datasets` dan kolom
+  `records.dataset_id` di depan indeks; jangan lakukan sekarang.
+
+### Daftar Endpoint
+
+Base path: `/api/v1`. Format respons sukses: JSON `{ "data": ... }`.
+
+| Method | Path | Auth | Keterangan |
+|--------|------|------|------------|
+| `GET` | `/healthz` | Tidak | Cek proses + `Ping` database dengan timeout singkat |
+| `POST` | `/api/v1/auth/register` | Tidak | Daftar user baru |
+| `POST` | `/api/v1/auth/login` | Tidak | Login, dapat JWT |
+| `GET` | `/api/v1/auth/me` | Bearer | Profil user dari token |
+| `GET` | `/api/v1/records` | Bearer | List record: pagination, search, filter, sort |
+
+Tidak ada endpoint CRUD record dan tidak ada `GET /records/:id` di MVP.
+
+#### `POST /api/v1/auth/register`
+Request:
+```json
+{ "email": "user@example.com", "password": "rahasia-minimal-8" }
+```
+- Email di-trim dan diubah ke lowercase sebelum disimpan; validasi format
+  dasar dan panjang maks 254.
+- Password 8–72 byte (batas bcrypt), di-hash bcrypt sebelum disimpan.
+- Respons `201`: `{ "data": { "id": 1, "email": "...", "created_at": "..." } }`.
+- Email sudah terdaftar → `409 EMAIL_TAKEN`.
+
+#### `POST /api/v1/auth/login`
+Request: `{ "email": "...", "password": "..." }`.
+- Respons `200`:
+```json
+{
+  "data": {
+    "token": "<jwt>",
+    "token_type": "Bearer",
+    "expires_at": "2026-12-19T12:00:00Z",
+    "user": { "id": 1, "email": "user@example.com" }
+  }
+}
+```
+- Kredensial salah → `401 INVALID_CREDENTIALS` dengan pesan generik (tidak
+  membedakan email tidak ada vs password salah).
+
+#### `GET /api/v1/auth/me`
+Header `Authorization: Bearer <token>`.
+Respons `200`: `{ "data": { "id": 1, "email": "...", "created_at": "..." } }`.
+
+#### `GET /api/v1/records`
+
+Query parameter:
+
+| Parameter | Tipe | Default | Validasi |
+|-----------|------|---------|----------|
+| `limit` | int | `20` | 1–100 |
+| `cursor` | string | – | Cursor opaque dari respons sebelumnya; maks 512 byte |
+| `q` | string | – | Pencarian substring pada `name`; setelah trim 3–100 karakter |
+| `category` | string | – | Salah satu dari 8 kategori valid |
+| `status` | string | – | `active`, `inactive`, `pending` |
+| `sort` | string | `created_at` | `created_at` atau `amount` |
+| `order` | string | `desc` | `asc` atau `desc` |
+
+Catatan:
+- `q` minimal 3 karakter agar trigram search memakai indeks; permintaan lebih
+  pendek ditolak `400` agar tidak memicu scan lambat.
+- Bila `q`, filter, `sort`, atau `order` berubah, frontend wajib mereset
+  `cursor`. Server menolak cursor yang `sort`/`order`-nya tidak cocok dengan
+  parameter request.
+- Nilai `category` dan `status` adalah whitelist tetap (lihat bagian 3).
+
+Respons `200`:
+```json
+{
+  "data": [
+    {
+      "id": 1500000,
+      "code": "REC-1500000",
+      "name": "Contoh nama record",
+      "category": "electronics",
+      "status": "active",
+      "amount": "125000.00",
+      "created_at": "2026-05-01T10:20:30Z"
+    }
+  ],
+  "page": {
+    "limit": 20,
+    "has_more": true,
+    "next_cursor": "<base64url>"
+  }
+}
+```
+- `amount` dikirim sebagai string desimal 2 angka di belakang koma agar
+  presisi `NUMERIC(14,2)` tidak hilang di JSON/JavaScript.
+- Tidak ada `total`/`total_pages`. Frontend menampilkan tombol
+  berikutnya/sebelumnya; untuk kembali, frontend menyimpan stack cursor
+  sebelumnya di memori.
+
+#### Format Error
+```json
+{ "error": { "code": "VALIDATION_ERROR", "message": "limit harus 1-100" } }
+```
+Kode status yang dipakai: `400` validasi, `401` auth/token tidak valid,
+`409` email terdaftar, `500` error internal (detail hanya di log server).
+
+### Keputusan JWT
+- Algoritma `HS256`; secret dari env `JWT_SECRET` minimal 32 byte acak.
+- Claims: `sub` (user id), `iss` `dataflow`, `iat`, `exp`.
+- Masa berlaku awal 1 jam (`JWT_TTL`), tanpa refresh token di MVP.
+- Validasi eksplisit: algoritma harus HS256, issuer cocok, `exp` belum lewat,
+  `sub` valid.
+- Password di-hash bcrypt; login salah selalu pesan generik.
+- Produksi: frontend dan API same-origin (Go menyajikan `frontend/dist`),
+  dev: Vite proxy `/api` ke backend sehingga tidak perlu CORS longgar.
+- Token disimpan di `sessionStorage` frontend. Konsekuensi: rentan bila ada
+  XSS; mitigasi di MVP adalah tidak merender HTML dari input user. Bila butuh
+  keamanan lebih tinggi nanti, pertimbangkan cookie `HttpOnly` + CSRF.
+
+## 3. Database Schema & Relasi
+
+Database: PostgreSQL 16, driver `pgx`/`pgxpool`. Migrasi berupa file SQL biasa.
+Rancangan migrasi dibagi menjadi dua file agar indeks tabel besar dapat dibuat
+**setelah** data dimuat:
+
+- `001_init.sql`: ekstensi, tabel, constraint dasar, index unik user.
+- `002_records_indexes.sql`: seluruh indeks `records` (termasuk unik `code`).
+
+### Relasi
+```text
++-----------+          +-----------------------------+
+|  users    |          |          records            |
+|-----------|          |-----------------------------|
+| id (PK)   |          | id (PK)                     |
+| email (U) |          | code (U)                    |
+| password_ |          | name, category, status      |
+|   hash    |          | amount, created_at          |
+| created_at|          |                             |
++-----------+          +-----------------------------+
+```
+- Tidak ada FK di MVP. `records` adalah dataset dummy bersama; semua user yang
+  terautentikasi boleh membaca.
+- Relasi kepemilikan (`users 1—N datasets 1—N records`) hanya ditambahkan bila
+  fitur multi-dataset/ownership masuk lingkup.
+
+### DDL — `001_init.sql` (rancangan)
+```sql
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+
+CREATE TABLE users (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    email TEXT NOT NULL,
+    password_hash TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT users_email_unique UNIQUE (email),
+    CONSTRAINT users_email_lowercase CHECK (email = lower(email)),
+    CONSTRAINT users_email_not_blank CHECK (btrim(email) <> '')
+);
+
+CREATE TABLE records (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    code VARCHAR(32) NOT NULL,
+    name VARCHAR(160) NOT NULL,
+    category VARCHAR(32) NOT NULL,
+    status VARCHAR(16) NOT NULL,
+    amount NUMERIC(14,2) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT records_name_not_blank CHECK (btrim(name) <> ''),
+    CONSTRAINT records_amount_non_negative CHECK (amount >= 0),
+    CONSTRAINT records_category_valid CHECK (category IN (
+        'electronics', 'fashion', 'home', 'books',
+        'sports', 'toys', 'food', 'health'
+    )),
+    CONSTRAINT records_status_valid CHECK (status IN (
+        'active', 'inactive', 'pending'
+    ))
+);
+```
+Catatan:
+- `pg_trgm` sudah tersedia di mesin (paket `postgresql-contrib` terpasang,
+  file `pg_trgm.control` ada), tetapi ekstensi belum dibuat di database.
+  Ekstensi akan dibuat oleh migrasi saat implementasi.
+- `id` identity `BIGINT` menjadi tiebreaker unik dan stabil untuk cursor.
+- Kolom tetap (bukan JSONB) agar tipe, constraint, dan indeks jelas.
+- `amount` memakai `NUMERIC(14,2)` untuk nilai uang; dikirim sebagai string di
+  JSON.
+- `created_at` dan `status`/`category` memakai `TEXT/VARCHAR + CHECK`, bukan
+  enum PostgreSQL, agar perubahan nilai mudah dimigrasikan.
+- `records.name` tidak unik; duplikasi nama wajar untuk data dummy.
+- Tidak ada `updated_at` karena record read-only di MVP.
+
+### DDL — `002_records_indexes.sql` (rancangan)
+```sql
+CREATE UNIQUE INDEX records_code_uidx
+    ON records (code);
+
+CREATE INDEX records_created_at_id_idx
+    ON records (created_at DESC, id DESC);
+
+CREATE INDEX records_amount_id_idx
+    ON records (amount DESC, id DESC);
+
+CREATE INDEX records_category_created_at_id_idx
+    ON records (category, created_at DESC, id DESC);
+
+CREATE INDEX records_status_created_at_id_idx
+    ON records (status, created_at DESC, id DESC);
+
+CREATE INDEX records_category_status_created_at_id_idx
+    ON records (category, status, created_at DESC, id DESC);
+
+CREATE INDEX records_name_trgm_idx
+    ON records USING gin (name gin_trgm_ops);
+```
+
+## 4. Strategi Indeks & Alasannya
+
+| Indeks | Definisi | Alasan / query yang dilayani |
+|--------|----------|------------------------------|
+| PK `records_pkey` | btree `(id)` | Identitas baris, lookup by id, tiebreaker; dibuat otomatis |
+| `users_email_unique` | unique btree `(email)` | Login lookup + mencegah email ganda; tabel kecil |
+| `records_code_uidx` | unique btree `(code)` | Integritas kode unik; lookup exact `code=` bila ditambahkan nanti |
+| `records_name_trgm_idx` | GIN `(name gin_trgm_ops)` | `name ILIKE '%kata%'` untuk pencarian substring 3+ karakter |
+| `records_created_at_id_idx` | btree `(created_at DESC, id DESC)` | Default list + sort `created_at` kedua arah (backward scan untuk ASC) |
+| `records_amount_id_idx` | btree `(amount DESC, id DESC)` | Sort `amount` tanpa filter, kedua arah |
+| `records_category_created_at_id_idx` | btree `(category, created_at DESC, id DESC)` | Filter `category` + sort default |
+| `records_status_created_at_id_idx` | btree `(status, created_at DESC, id DESC)` | Filter `status` + sort default |
+| `records_category_status_created_at_id_idx` | btree `(category, status, created_at DESC, id DESC)` | Filter `category` + `status` + sort default |
+
+Prinsip:
+- Indeks komposit mengikuti urutan: kolom **equality filter** lebih dulu, lalu
+  kolom **sort** (`created_at DESC`), terakhir tiebreaker `id DESC`.
+- Tidak membuat indeks untuk setiap kombinasi filter × sort. Kombinasi
+  `sort=amount` dengan filter atau `q` akan diuji dengan `EXPLAIN ANALYZE`;
+  bila lambat, baru tambah indeks komposit/partial yang terukur dibutuhkan.
+- Biaya indeks: 5 btree + 1 GIN + PK + unique code pada 1,5 juta baris
+  menambah ukuran disk dan waktu seeding. Karena itu seluruh indeks
+  `records` dibuat **setelah** `COPY` selesai, lalu `VACUUM (ANALYZE) records`.
+- Setelah benchmark, indeks yang tidak pernah dipakai `EXPLAIN`/k6 dievaluasi
+  untuk dihapus.
+- Konfigurasi PostgreSQL tidak diubah agresif. Saran awal: biarkan
+  `shared_buffers` default (atau maks 256 MB), `work_mem` 4 MB;
+  `maintenance_work_mem` 256 MB hanya diset pada sesi pembuatan indeks.
+
+## 5. Strategi Generator 1.500.000 Data
+
+Direncanakan sebagai command Go `backend/cmd/seed` memakai `pgx` + `CopyFrom`
+(tanpa dependency tambahan, tanpa menulis file CSV raksasa).
+
+### Ukuran & Distribusi Data
+- Target tepat `1.500.000` baris, ID identity berurutan 1..1.500.000.
+- Seed PRNG deterministik (misal seed tetap `42`) agar data bisa diulang.
+- `code`: `REC-%07d` (mis. `REC-0000001`) → unik.
+- `name`: kombinasi daftar kata sifat + kata benda + nomor urut agar bervariasi
+  dan bisa dicari.
+- `category`: pilihan dari 8 kategori (merata).
+- `status`: `active` 60%, `inactive` 30%, `pending` 10%.
+- `amount`: bilangan acak dalam sen, rentang wajar (misal 1.000–50.000.000
+  sen = 10,00–500.000,00), dikirim sebagai desimal 2 angka.
+- `created_at`: acak dalam rentang 2 tahun dari tanggal dasar tetap, agar
+  distribusi urutan tidak identik dengan `id` dan tiebreaker teruji.
+
+### Alur Pemuatan (urutan wajib)
+1. Terapkan `001_init.sql` (tabel + `users` unique + PK `records`; belum ada
+   indeks sekunder `records`).
+2. Jalankan generator:
+   - cek `records`: jika sudah berisi, minta `--truncate`
+     (`TRUNCATE records RESTART IDENTITY`) agar idempoten setelah gagal;
+   - stream baris per baris ke buffer batch **5.000 baris** lalu
+     `CopyFrom` per batch (commit per batch, ±300 batch);
+   - log progres tiap 100.000 baris (bukan per baris);
+   - tidak pernah menyimpan 1,5 juta baris di memori.
+3. Terapkan `002_records_indexes.sql`.
+4. `VACUUM (ANALYZE) records;`
+5. Verifikasi `SELECT count(*) FROM records;` = 1.500.000 (hanya saat seeding,
+   bukan di request API), cek ukuran tabel/indeks, lalu `EXPLAIN ANALYZE`.
+
+### Anggaran Memori & Waktu
+- Memori generator dominan: batch 5.000 baris (perkiraan beberapa MB termasuk
+  buffer `CopyFrom`) + runtime Go; bukan O(1,5 juta).
+- Tidak menjalankan satu transaksi raksasa untuk 1,5 juta baris: batch commit
+  membatasi WAL/lock dan rollback; kekurangan atomisitas ditangani
+  `TRUNCATE` + ulang.
+- Generator dijalankan offline (tanpa API/k6 berjalan) agar RAM 4 GB tidak
+  dipakai bersamaan. Waktu seeding tidak diklaim sebelum diukur.
+- Menghindari: `INSERT` per baris, file SQL berisi 1,5 juta statement, ORM,
+  `COPY` dengan indeks sekunder sudah aktif, atau menyimpan semua record di
+  slice Go.
+
+## 6. Pagination, Search, Filter, Sorting & Optimasi Query
+
+### 6.1 Keyset/Cursor Pagination
+- Urutan selalu diakhiri tiebreaker `id` searah sort:
+  - `created_at desc` → `ORDER BY created_at DESC, id DESC`
+  - `created_at asc` → `ORDER BY created_at ASC, id ASC`
+  - `amount desc` → `ORDER BY amount DESC, id DESC`
+  - `amount asc` → `ORDER BY amount ASC, id ASC`
+- Ambil `limit + 1` baris; bila hasil > `limit`, ada halaman berikutnya.
+  Kembalikan `limit` baris pertama dan buat `next_cursor` dari baris terakhir
+  yang dikembalikan.
+- Predikat cursor memakai row comparison agar cocok dengan indeks komposit:
+  - DESC: `(created_at, id) < ($nilai, $id)`
+  - ASC: `(created_at, id) > ($nilai, $id)`
+  - untuk `amount` gunakan kolom `amount` dengan pola yang sama.
+- Contoh query default (first page, tanpa predikat cursor):
+```sql
+SELECT id, code, name, category, status, amount, created_at
+FROM records
+ORDER BY created_at DESC, id DESC
+LIMIT $1;  -- limit + 1
+```
+  Halaman berikutnya dengan filter:
+```sql
+SELECT id, code, name, category, status, amount, created_at
+FROM records
+WHERE category = $1
+  AND status = $2
+  AND (created_at, id) < ($3, $4)
+ORDER BY created_at DESC, id DESC
+LIMIT $5;  -- limit + 1
+```
+- Jangan menulis `($1 IS NULL OR kolom = $1)` di SQL final; susun fragmen
+  `WHERE` secara kondisional dari potongan SQL konstan + argumen parameterized
+  agar planner bisa memakai indeks dengan baik.
+- Tidak memakai `OFFSET`; halaman dalam tetap `O(limit)` karena langsung
+  mencari posisi lewat indeks.
+- Cursor: base64url tanpa padding dari JSON:
+```json
+{ "v": 1, "sort": "created_at", "order": "desc",
+  "value": "2026-05-01T10:20:30.123456Z", "id": 123456 }
+```
+  `value` berupa string ISO timestamp atau string desimal untuk `amount`.
+  Validasi versi, tipe, panjang maks 512 byte, `sort`/`order` cocok dengan
+  request. Nilai cursor hanya dipakai sebagai argumen query parameterized.
+  Tidak perlu tanda tangan HMAC karena bukan nilai rahasia; jika dimanipulasi
+  hanya mengubah posisi baca dan tetap tervalidasi tipe.
+
+### 6.2 Search
+- `q` → `name ILIKE $n` dengan pola `%<q>%` ter-escape (`\`, `%`, `_`).
+  Pola di-escape di Go dan dikirim sebagai parameter, misal
+  `ILIKE $1 ESCAPE '\'`.
+- Indeks `records_name_trgm_idx` (GIN `gin_trgm_ops`) melayani `ILIKE`.
+- Hanya mencari pada `name`; tidak mencari `code`/kategori di MVP agar tidak
+  perlu GIN tambahan. Batas 3–100 karakter setelah trim.
+- Query dengan `q` bisa memakai GIN lalu top-N sort; kinerja istilah umum
+  harus diukur (lihat risiko).
+
+### 6.3 Filter & Sorting
+- Validasi `category` (8 nilai) dan `status` (3 nilai) terhadap whitelist yang
+  sama dengan `CHECK` di database.
+- Kolom `ORDER BY` dan arah tidak pernah diambil langsung dari input; gunakan
+  `switch` ke string SQL konstan.
+- Kolom yang dipilih eksplisit (tanpa `SELECT *`), maksimal 100 baris per
+  respons.
+- Tanpa filter & sort default memakai `records_created_at_id_idx`; filter
+  `category`/`status` memakai indeks komposit yang sesuai; sort `amount` tanpa
+  filter memakai `records_amount_id_idx`.
+- Kombinasi `q`/filter dengan `sort=amount` dapat memakai Bitmap Index Scan +
+  Sort top-N. Ini kandidat utama yang perlu diperiksa `EXPLAIN ANALYZE` dan
+  hasil k6.
+
+### 6.4 Tanpa Count per Request
+- `COUNT(*)` pada 1,5 juta baris (apalagi dengan filter/search) adalah scan
+  yang tidak perlu untuk setiap request.
+- Respons hanya berisi `has_more` dan `next_cursor`. Bila produk nanti wajib
+  menampilkan total, sediakan endpoint/cache terpisah dan ukur dulu.
+
+### 6.5 Pool, Timeout, dan Sumber Daya
+- `pgxpool`: `MaxConns=5` (dibatasi maksimal 5), `MinConns=1`,
+  `MaxConnIdleTime=5m`,
+  `MaxConnLifetime=30m`, `HealthCheckPeriod=1m`. Koneksi tidak boleh tanpa
+  batas.
+- Timeout request/query via context (misal batas awal 3 detik sebagai guard);
+  bila terlampaui, query dibatalkan dan dicatat di log — bukan cara memenuhi
+  SLA, hanya perlindungan.
+- Data dummy hanya dibaca; tidak ada beban tulis saat API berjalan.
+- HTTP server dan frontend produksi berbagi mesin; tutup browser berat saat
+  menjalankan k6 agar pengukuran tidak terganggu.
+- Payload list maks 100 record relatif kecil; kompresi gzip ditunda sampai
+  payload terukur butuh.
+
+### 6.6 Checklist `EXPLAIN (ANALYZE, BUFFERS)`
+Wajib diuji pada data 1,5 juta sebelum menyimpulkan performa:
+1. Default page 1 dan halaman dalam (cursor setelah ribuan baris) → harus
+   `Index Scan` pada `records_created_at_id_idx`, bukan `Seq Scan`, dan waktu
+   tidak naik karena kedalaman halaman.
+2. `category` + default sort; `status` + default sort; keduanya → indeks
+   komposit masing-masing.
+3. `sort=amount` ascending/descending tanpa filter → `records_amount_id_idx`.
+4. `q` (istilah jarang dan istilah umum) → GIN trigram; catat jika planner
+   memilih seq scan/sort besar.
+5. `sort=amount` + filter/search → catat rencana aktual; tambah indeks hanya
+   jika hasil ukur melewati anggaran.
+
+## 7. Risiko & Hal yang Harus Diukur
+- **Search istilah umum**: `ILIKE '%umum%'` bisa cocok ratusan ribu baris;
+  GIN membantu menemukan kandidat tetapi sorting tetap mahal. Ukur dengan k6;
+  bila perlu batasi UX atau tambah strategi lain berdasarkan data.
+- **Sort amount + filter**: belum ada indeks komposit khusus; ukur sebelum
+  menambah.
+- **RAM 4 GB**: PostgreSQL + backend + browser + k6 tidak boleh diasumsikan
+  lega. Jaga pool kecil, batch seed kecil, dan ukur RSS tiap proses.
+- **Waktu seeding/index**: CPU 2 core; pembuatan GIN + 6 indeks pada 1,5 juta
+  baris bisa lama. Jangan klaim angka sebelum menjalankan generator.
+- **Koneksi psql**: `psql` ke `127.0.0.1:5432` meminta password (autentikasi
+  password); role/database development belum dibuat. Perlu disiapkan sebelum
+  fase implementasi.
+
+## 8. Keputusan yang Ditunda
+- Ownership/multi-dataset (`datasets` + FK) → hanya jika fitur diminta.
+- Refresh token, cookie HttpOnly + CSRF, rate limiting login.
+- Record CRUD/import CSV, export.
+- Indeks tambahan untuk kombinasi `sort=amount` + filter/search (menunggu
+  hasil `EXPLAIN ANALYZE`/k6).
+- Total count / cached count.
+- Kompresi gzip dan virtualisasi baris frontend (jika payload/DOM terbukti
+  berat).

@@ -1,0 +1,47 @@
+package httpapi
+
+import (
+	"context"
+	"log"
+	"net/http"
+	"time"
+
+	"github.com/gin-gonic/gin"
+)
+
+const healthPingTimeout = 2 * time.Second
+
+// Pinger adalah kebutuhan minimal health check terhadap database.
+type Pinger interface {
+	Ping(ctx context.Context) error
+}
+
+// NewRouter membuat router Gin beserta route yang tersedia.
+func NewRouter(db Pinger) *gin.Engine {
+	gin.SetMode(gin.ReleaseMode)
+	router := gin.New()
+	router.Use(gin.Logger(), gin.Recovery())
+	router.GET("/healthz", healthHandler(db))
+	return router
+}
+
+func healthHandler(db Pinger) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		ctx, cancel := context.WithTimeout(c.Request.Context(), healthPingTimeout)
+		defer cancel()
+
+		if err := db.Ping(ctx); err != nil {
+			log.Printf("healthz: ping database gagal: %v", err)
+			c.JSON(http.StatusServiceUnavailable, gin.H{
+				"status": "unavailable",
+				"checks": gin.H{"database": "unavailable"},
+			})
+			return
+		}
+
+		c.JSON(http.StatusOK, gin.H{
+			"status": "ok",
+			"checks": gin.H{"database": "ok"},
+		})
+	}
+}
