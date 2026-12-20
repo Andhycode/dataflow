@@ -28,6 +28,18 @@ func TestMigrateIntegration(t *testing.T) {
 	}
 	defer pool.Close()
 
+	var databaseName string
+	if err := pool.QueryRow(ctx, `SELECT current_database()`).Scan(&databaseName); err != nil {
+		t.Fatalf("cek current_database(): %v", err)
+	}
+	if databaseName != "dataflow_test" {
+		t.Fatalf(
+			"TEST_DATABASE_URL menunjuk database tidak aman %q; integration test hanya boleh memakai database %q",
+			databaseName,
+			"dataflow_test",
+		)
+	}
+
 	if err := Migrate(ctx, pool, migrations.FS); err != nil {
 		t.Fatalf("Migrate() pertama error = %v", err)
 	}

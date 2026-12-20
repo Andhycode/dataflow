@@ -17,7 +17,7 @@ type Pinger interface {
 }
 
 // NewRouter membuat router Gin beserta route yang tersedia.
-func NewRouter(db Pinger, authService AuthService) *gin.Engine {
+func NewRouter(db Pinger, authService AuthService, recordsService RecordsService) *gin.Engine {
 	gin.SetMode(gin.ReleaseMode)
 	router := gin.New()
 	router.Use(gin.Logger(), gin.Recovery())
@@ -27,6 +27,8 @@ func NewRouter(db Pinger, authService AuthService) *gin.Engine {
 	authGroup.POST("/register", registerHandler(authService))
 	authGroup.POST("/login", loginHandler(authService))
 	authGroup.GET("/me", requireAuth(authService), meHandler(authService))
+
+	router.GET("/api/v1/records", requireAuth(authService), listRecordsHandler(recordsService))
 
 	return router
 }

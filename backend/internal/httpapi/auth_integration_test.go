@@ -39,6 +39,8 @@ func TestAuthFlowIntegration(t *testing.T) {
 	}
 	t.Cleanup(pool.Close)
 
+	requireTestDatabase(t, ctx, pool)
+
 	if err := database.Migrate(ctx, pool, migrations.FS); err != nil {
 		t.Fatalf("Migrate() error = %v", err)
 	}
@@ -47,13 +49,15 @@ func TestAuthFlowIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewService() error = %v", err)
 	}
-	router := httpapi.NewRouter(pool, service)
+	router := httpapi.NewRouter(pool, service, nil)
 
 	email := fmt.Sprintf("auth-test-%d@example.com", time.Now().UnixNano())
 	t.Cleanup(func() {
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		_, _ = pool.Exec(cleanupCtx, `DELETE FROM users WHERE email = $1`, email)
+		if _, err := pool.Exec(cleanupCtx, `DELETE FROM users WHERE email = $1`, email); err != nil {
+			t.Errorf("cleanup user auth gagal: %v", err)
+		}
 	})
 
 	request := func(method, path string, body any, authorization string) *httptest.ResponseRecorder {

@@ -1,0 +1,228 @@
+package records
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
+)
+
+func TestBuildListQueryDefault(t *testing.T) {
+	query, args, err := buildListQuery(ListParams{
+		Limit: DefaultLimit,
+		Sort:  SortCreatedAt,
+		Order: OrderDesc,
+	})
+	if err != nil {
+		t.Fatalf("buildListQuery() error = %v", err)
+	}
+
+	const want = "SELECT id, code, name, category, status, amount::text, created_at FROM records ORDER BY created_at DESC, id DESC LIMIT $1"
+	if query != want {
+		t.Errorf("query =\n%s\nwant:\n%s", query, want)
+	}
+	if len(args) != 1 || args[0] != DefaultLimit+1 {
+		t.Errorf("args = %#v, want [%d]", args, DefaultLimit+1)
+	}
+	assertNoUnsafeSQL(t, query)
+}
+
+func TestBuildListQueryFiltersSearchAndCursor(t *testing.T) {
+	cursorCreatedAt := time.Date(2026, 5, 1, 10, 20, 30, 123456000, time.UTC)
+	query, args, err := buildListQuery(ListParams{
+		Limit:    5,
+		Category: "electronics",
+		Status:   "active",
+		Query:    `a%b_c\d`,
+		Sort:     SortCreatedAt,
+		Order:    OrderDesc,
+		Cursor: &Cursor{
+			Version: cursorVersion,
+			Sort:    SortCreatedAt,
+			Order:   OrderDesc,
+			Context: testCursorContext(t, "electronics", "active", `a%b_c\d`),
+			Value:   "2026-05-01T10:20:30.123456Z",
+			ID:      77,
+		},
+	})
+	if err != nil {
+		t.Fatalf("buildListQuery() error = %v", err)
+	}
+
+	const want = `SELECT id, code, name, category, status, amount::text, created_at FROM records WHERE category = $1 AND status = $2 AND (code = $3 OR name ILIKE $4 ESCAPE '\') AND (created_at, id) < ($5, $6) ORDER BY created_at DESC, id DESC LIMIT $7`
+	if query != want {
+		t.Errorf("query =\n%s\nwant:\n%s", query, want)
+	}
+	if len(args) != 7 {
+		t.Fatalf("argumen = %d, want 7", len(args))
+	}
+	if args[0] != "electronics" || args[1] != "active" || args[2] != `a%b_c\d` {
+		t.Errorf("args filter/search = %#v", args[:3])
+	}
+	if args[3] != `%a\%b\_c\\d%` {
+		t.Errorf("args pola ILIKE = %q, want %q", args[3], `%a\%b\_c\\d%`)
+	}
+	gotTime, ok := args[4].(time.Time)
+	if !ok || !gotTime.Equal(cursorCreatedAt) {
+		t.Errorf("args cursor value = %#v, want %v", args[4], cursorCreatedAt)
+	}
+	if args[5] != int64(77) || args[6] != 6 {
+		t.Errorf("args cursor id/limit = %#v, want 77 dan 6", args[5:])
+	}
+	assertNoUnsafeSQL(t, query)
+}
+
+func TestBuildListQuerySortingAndCursor(t *testing.T) {
+	tests := []struct {
+		name           string
+		sort           Sort
+		order          Order
+		cursorValue    string
+		wantOrderBy    string
+		wantComparison string
+	}{
+		{
+			name:           "created_at asc",
+			sort:           SortCreatedAt,
+			order:          OrderAsc,
+			cursorValue:    "2026-05-01T10:20:30.123456Z",
+			wantOrderBy:    "ORDER BY created_at ASC, id ASC",
+			wantComparison: ">",
+		},
+		{
+			name:           "created_at desc",
+			sort:           SortCreatedAt,
+			order:          OrderDesc,
+			cursorValue:    "2026-05-01T10:20:30.123456Z",
+			wantOrderBy:    "ORDER BY created_at DESC, id DESC",
+			wantComparison: "<",
+		},
+		{
+			name:           "amount asc",
+			sort:           SortAmount,
+			order:          OrderAsc,
+			cursorValue:    "125000.00",
+			wantOrderBy:    "ORDER BY amount ASC, id ASC",
+			wantComparison: ">",
+		},
+		{
+			name:           "amount desc",
+			sort:           SortAmount,
+			order:          OrderDesc,
+			cursorValue:    "125000.00",
+			wantOrderBy:    "ORDER BY amount DESC, id DESC",
+			wantComparison: "<",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			query, args, err := buildListQuery(ListParams{
+				Limit: 20,
+				Sort:  tt.sort,
+				Order: tt.order,
+				Cursor: &Cursor{
+					Version: cursorVersion,
+					Sort:    tt.sort,
+					Order:   tt.order,
+					Context: testCursorContext(t, "", "", ""),
+					Value:   tt.cursorValue,
+					ID:      33,
+				},
+			})
+			if err != nil {
+				t.Fatalf("buildListQuery() error = %v", err)
+			}
+			if !strings.Contains(query, tt.wantOrderBy) {
+				t.Errorf("query tidak memuat %q: %s", tt.wantOrderBy, query)
+			}
+			wantPredicate := "(" + string(tt.sort) + ", id) " + tt.wantComparison + " ($1, $2)"
+			if !strings.Contains(query, wantPredicate) {
+				t.Errorf("query tidak memuat predikat %q: %s", wantPredicate, query)
+			}
+			if len(args) != 3 || args[1] != int64(33) || args[2] != 21 {
+				t.Errorf("args = %#v, want [nilai, 33, 21]", args)
+			}
+			if tt.sort == SortAmount {
+				numeric, ok := args[0].(pgtype.Numeric)
+				if !ok || !numeric.Valid {
+					t.Errorf("args[0] = %#v, want pgtype.Numeric valid", args[0])
+				}
+			} else if _, ok := args[0].(time.Time); !ok {
+				t.Errorf("args[0] = %T, want time.Time", args[0])
+			}
+			assertNoUnsafeSQL(t, query)
+		})
+	}
+}
+
+func TestBuildListQueryDoesNotInterpolateUserInput(t *testing.T) {
+	query, args, err := buildListQuery(ListParams{
+		Limit: 20,
+		Sort:  SortCreatedAt,
+		Order: OrderDesc,
+		Query: "abc' OR 1=1 --",
+	})
+	if err != nil {
+		t.Fatalf("buildListQuery() error = %v", err)
+	}
+	if strings.Contains(query, "OR 1=1") || strings.Contains(query, "abc") {
+		t.Errorf("input user masuk ke SQL mentah: %s", query)
+	}
+	if len(args) != 3 || args[0] != "abc' OR 1=1 --" || args[1] != "%abc' OR 1=1 --%" {
+		t.Errorf("args = %#v", args)
+	}
+}
+
+func TestBuildListQueryRejectsInvalidParams(t *testing.T) {
+	valid := ListParams{Limit: 20, Sort: SortCreatedAt, Order: OrderDesc}
+	cursor := &Cursor{
+		Version: cursorVersion,
+		Sort:    SortCreatedAt,
+		Order:   OrderDesc,
+		Context: testCursorContext(t, "", "", ""),
+		Value:   "2026-05-01T10:20:30.123456Z",
+		ID:      1,
+	}
+
+	tests := []struct {
+		name   string
+		mutate func(*ListParams)
+	}{
+		{name: "limit nol", mutate: func(p *ListParams) { p.Limit = 0 }},
+		{name: "limit terlalu besar", mutate: func(p *ListParams) { p.Limit = 101 }},
+		{name: "sort tidak valid", mutate: func(p *ListParams) { p.Sort = "name" }},
+		{name: "order tidak valid", mutate: func(p *ListParams) { p.Order = "up" }},
+		{name: "category tidak valid", mutate: func(p *ListParams) { p.Category = "unknown" }},
+		{name: "status tidak valid", mutate: func(p *ListParams) { p.Status = "deleted" }},
+		{name: "q terlalu pendek", mutate: func(p *ListParams) { p.Query = "ab" }},
+		{name: "cursor tidak cocok", mutate: func(p *ListParams) {
+			p.Sort = SortAmount
+			p.Cursor = cursor
+		}},
+		{name: "cursor filter tidak cocok", mutate: func(p *ListParams) {
+			p.Category = "electronics"
+			p.Cursor = cursor
+		}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			params := valid
+			tt.mutate(&params)
+			_, _, err := buildListQuery(params)
+			assertValidationError(t, err)
+		})
+	}
+}
+
+func assertNoUnsafeSQL(t *testing.T, query string) {
+	t.Helper()
+	upper := strings.ToUpper(query)
+	for _, forbidden := range []string{"OFFSET", "COUNT(", "SELECT *"} {
+		if strings.Contains(upper, forbidden) {
+			t.Errorf("query memuat %q yang dilarang: %s", forbidden, query)
+		}
+	}
+}

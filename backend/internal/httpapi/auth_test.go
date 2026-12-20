@@ -82,7 +82,7 @@ func TestRegisterHandlerSuccess(t *testing.T) {
 			return auth.User{ID: 1, Email: "user@example.com", CreatedAt: now}, nil
 		},
 	}
-	router := NewRouter(fakePinger{}, service)
+	router := NewRouter(fakePinger{}, service, nil)
 
 	rec := performJSONRequest(t, router, http.MethodPost, "/api/v1/auth/register",
 		`{"email":"user@example.com","password":"rahasia123"}`, "")
@@ -125,7 +125,7 @@ func TestRegisterHandlerErrors(t *testing.T) {
 					return auth.User{}, tt.serviceErr
 				},
 			}
-			router := NewRouter(fakePinger{}, service)
+			router := NewRouter(fakePinger{}, service, nil)
 			rec := performJSONRequest(t, router, http.MethodPost, "/api/v1/auth/register", tt.body, "")
 
 			if rec.Code != tt.wantStatus {
@@ -160,7 +160,7 @@ func TestLoginHandlerSuccess(t *testing.T) {
 			}, nil
 		},
 	}
-	router := NewRouter(fakePinger{}, service)
+	router := NewRouter(fakePinger{}, service, nil)
 
 	rec := performJSONRequest(t, router, http.MethodPost, "/api/v1/auth/login",
 		`{"email":"user@example.com","password":"rahasia123"}`, "")
@@ -191,7 +191,7 @@ func TestLoginHandlerInvalidCredentialsGeneric(t *testing.T) {
 			return auth.LoginResult{}, auth.ErrInvalidCredentials
 		},
 	}
-	router := NewRouter(fakePinger{}, service)
+	router := NewRouter(fakePinger{}, service, nil)
 
 	rec := performJSONRequest(t, router, http.MethodPost, "/api/v1/auth/login",
 		`{"email":"user@example.com","password":"salah123"}`, "")
@@ -212,7 +212,7 @@ func TestLoginHandlerInternalErrorDoesNotLeak(t *testing.T) {
 			return auth.LoginResult{}, errors.New("detail internal login")
 		},
 	}
-	router := NewRouter(fakePinger{}, service)
+	router := NewRouter(fakePinger{}, service, nil)
 
 	rec := performJSONRequest(t, router, http.MethodPost, "/api/v1/auth/login",
 		`{"email":"user@example.com","password":"rahasia123"}`, "")
@@ -227,7 +227,7 @@ func TestLoginHandlerInternalErrorDoesNotLeak(t *testing.T) {
 
 func TestMeHandlerRequiresValidToken(t *testing.T) {
 	service := &fakeAuthService{}
-	router := NewRouter(fakePinger{}, service)
+	router := NewRouter(fakePinger{}, service, nil)
 
 	tests := []struct {
 		name   string
@@ -267,7 +267,7 @@ func TestMeHandlerSuccess(t *testing.T) {
 			}, nil
 		},
 	}
-	router := NewRouter(fakePinger{}, service)
+	router := NewRouter(fakePinger{}, service, nil)
 
 	rec := performJSONRequest(t, router, http.MethodGet, "/api/v1/auth/me", "", "Bearer token-valid")
 
@@ -289,7 +289,7 @@ func TestMeHandlerUserNotFound(t *testing.T) {
 			return auth.User{}, auth.ErrUserNotFound
 		},
 	}
-	router := NewRouter(fakePinger{}, service)
+	router := NewRouter(fakePinger{}, service, nil)
 
 	rec := performJSONRequest(t, router, http.MethodGet, "/api/v1/auth/me", "", "Bearer token-valid")
 

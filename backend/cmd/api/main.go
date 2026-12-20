@@ -17,6 +17,7 @@ import (
 	"dataflow/internal/config"
 	"dataflow/internal/database"
 	"dataflow/internal/httpapi"
+	"dataflow/internal/records"
 )
 
 func main() {
@@ -47,10 +48,11 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("konfigurasi auth: %w", err)
 	}
+	recordsService := records.NewService(pool)
 
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           httpapi.NewRouter(pool, authService),
+		Handler:           httpapi.NewRouter(pool, authService, recordsService),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      15 * time.Second,
