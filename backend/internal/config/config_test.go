@@ -11,6 +11,8 @@ func TestLoadDefaults(t *testing.T) {
 	t.Setenv("DATABASE_URL", "postgres://dataflow:pass@127.0.0.1:5432/dataflow?sslmode=disable")
 	t.Setenv("DB_MAX_CONNS", "")
 	t.Setenv("DB_MIN_CONNS", "")
+	t.Setenv("JWT_SECRET", "")
+	t.Setenv("JWT_TTL", "")
 	t.Setenv("SHUTDOWN_TIMEOUT", "")
 
 	cfg, err := Load()
@@ -32,6 +34,9 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.ShutdownTimeout != 10*time.Second {
 		t.Errorf("ShutdownTimeout = %v, want 10s", cfg.ShutdownTimeout)
 	}
+	if cfg.JWTTTL != time.Hour {
+		t.Errorf("JWTTTL = %v, want 1h", cfg.JWTTTL)
+	}
 }
 
 func TestLoadOverrides(t *testing.T) {
@@ -40,6 +45,8 @@ func TestLoadOverrides(t *testing.T) {
 	t.Setenv("DATABASE_URL", "postgres://u:p@localhost:5432/db?sslmode=disable")
 	t.Setenv("DB_MAX_CONNS", "3")
 	t.Setenv("DB_MIN_CONNS", "2")
+	t.Setenv("JWT_SECRET", "0123456789abcdef0123456789abcdef")
+	t.Setenv("JWT_TTL", " 2h ")
 	t.Setenv("SHUTDOWN_TIMEOUT", " 5s ")
 
 	cfg, err := Load()
@@ -54,6 +61,12 @@ func TestLoadOverrides(t *testing.T) {
 	}
 	if cfg.ShutdownTimeout != 5*time.Second {
 		t.Errorf("ShutdownTimeout = %v, want 5s", cfg.ShutdownTimeout)
+	}
+	if cfg.JWTSecret != "0123456789abcdef0123456789abcdef" {
+		t.Errorf("JWTSecret tidak terbaca dari env")
+	}
+	if cfg.JWTTTL != 2*time.Hour {
+		t.Errorf("JWTTTL = %v, want 2h", cfg.JWTTTL)
 	}
 }
 
@@ -92,12 +105,21 @@ func TestLoadInvalidValues(t *testing.T) {
 			name: "shutdown timeout nol",
 			env:  map[string]string{"DATABASE_URL": validURL, "SHUTDOWN_TIMEOUT": "0s"},
 		},
+		{
+			name: "jwt ttl tidak valid",
+			env:  map[string]string{"DATABASE_URL": validURL, "JWT_TTL": "satu-jam"},
+		},
+		{
+			name: "jwt ttl nol",
+			env:  map[string]string{"DATABASE_URL": validURL, "JWT_TTL": "0s"},
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv("DB_MAX_CONNS", "")
 			t.Setenv("DB_MIN_CONNS", "")
+			t.Setenv("JWT_TTL", "")
 			t.Setenv("SHUTDOWN_TIMEOUT", "")
 			for key, value := range tt.env {
 				t.Setenv(key, value)

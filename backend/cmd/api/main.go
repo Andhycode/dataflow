@@ -13,6 +13,7 @@ import (
 
 	"github.com/joho/godotenv"
 
+	"dataflow/internal/auth"
 	"dataflow/internal/config"
 	"dataflow/internal/database"
 	"dataflow/internal/httpapi"
@@ -42,9 +43,14 @@ func run() error {
 	}
 	defer pool.Close()
 
+	authService, err := auth.NewService(pool, cfg.JWTSecret, cfg.JWTTTL)
+	if err != nil {
+		return fmt.Errorf("konfigurasi auth: %w", err)
+	}
+
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           httpapi.NewRouter(pool),
+		Handler:           httpapi.NewRouter(pool, authService),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      15 * time.Second,

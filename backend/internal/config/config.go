@@ -14,6 +14,7 @@ const (
 	defaultDBMinConns      = 1
 	maxAllowedDBConns      = 5
 	defaultShutdownTimeout = 10 * time.Second
+	defaultJWTTTL          = 1 * time.Hour
 )
 
 // Config berisi konfigurasi runtime backend.
@@ -21,6 +22,8 @@ type Config struct {
 	Env             string
 	HTTPAddr        string
 	DatabaseURL     string
+	JWTSecret       string
+	JWTTTL          time.Duration
 	DBMaxConns      int32
 	DBMinConns      int32
 	ShutdownTimeout time.Duration
@@ -32,7 +35,9 @@ func Load() (Config, error) {
 		Env:             envOrDefault("APP_ENV", "development"),
 		HTTPAddr:        envOrDefault("HTTP_ADDR", defaultHTTPAddr),
 		DatabaseURL:     strings.TrimSpace(os.Getenv("DATABASE_URL")),
+		JWTSecret:       strings.TrimSpace(os.Getenv("JWT_SECRET")),
 		ShutdownTimeout: defaultShutdownTimeout,
+		JWTTTL:          defaultJWTTTL,
 	}
 
 	if cfg.DatabaseURL == "" {
@@ -57,16 +62,17 @@ func Load() (Config, error) {
 	}
 	cfg.DBMinConns = int32(minConns)
 
-	if raw := strings.TrimSpace(os.Getenv("SHUTDOWN_TIMEOUT")); raw != "" {
-		timeout, err := time.ParseDuration(raw)
-		if err != nil {
-			return Config{}, fmt.Errorf("SHUTDOWN_TIMEOUT tidak valid: %w", err)
-		}
-		if timeout <= 0 {
-			return Config{}, fmt.Errorf("SHUTDOWN_TIMEOUT harus lebih dari 0")
-		}
-		cfg.ShutdownTimeout = timeout
+	shutdownTimeout, err := durationEnv("SHUTDOWN_TIMEOUT", defaultShutdownTimeout)
+	if err != nil {
+		return Config{}, err
 	}
+	cfg.ShutdownTimeout = shutdownTimeout
+
+	jwtTTL, err := durationEnv("JWT_TTL", defaultJWTTTL)
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.JWTTTL = jwtTTL
 
 	return cfg, nil
 }
@@ -87,6 +93,21 @@ func intEnv(key string, fallback int) (int, error) {
 	value, err := strconv.Atoi(raw)
 	if err != nil {
 		return 0, fmt.Errorf("%s harus berupa angka", key)
+	}
+	return value, nil
+}
+
+func durationEnv(key string, fallback time.Duration) (time.Duration, error) {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return fallback, nil
+	}
+	value, err := time.ParseDuration(raw)
+	if err != nil {
+		return 0, fmt.Errorf("%s tidak valid: %w", key, err)
+	}
+	if value <= 0 {
+		return 0, fmt.Errorf("%s harus lebih dari 0", key)
 	}
 	return value, nil
 }

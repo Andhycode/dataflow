@@ -18,7 +18,7 @@ func (f fakePinger) Ping(context.Context) error {
 }
 
 func TestHealthzOK(t *testing.T) {
-	router := NewRouter(fakePinger{})
+	router := NewRouter(fakePinger{}, &fakeAuthService{})
 	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
 	rec := httptest.NewRecorder()
 
@@ -40,7 +40,7 @@ func TestHealthzOK(t *testing.T) {
 }
 
 func TestHealthzDatabaseDown(t *testing.T) {
-	router := NewRouter(fakePinger{err: errors.New("koneksi gagal")})
+	router := NewRouter(fakePinger{err: errors.New("koneksi gagal")}, &fakeAuthService{})
 	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
 	rec := httptest.NewRecorder()
 
