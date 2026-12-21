@@ -318,10 +318,13 @@ mengembalikan fokus ke tombol menu. Elemen lebar seperti grid/kartu memakai
 - Migrasi berupa file SQL berurutan di `backend/migrations/`:
   - `001_init.sql`: ekstensi `pg_trgm`, tabel, constraint, index user.
   - `002_records_indexes.sql`: indeks `records` dibuat setelah bulk load.
-- Indeks `records`: PK `id`, unique `code`, 5 btree komposit
+- Indeks `records`: PK `id`, unique `code`, 7 btree komposit
   (`(created_at,id)`, `(amount,id)`, `(category,created_at,id)`,
-  `(status,created_at,id)`, `(category,status,created_at,id)`), dan GIN
-  trigram pada `name`. Detail alasan di `docs/mvp-design.md`.
+  `(status,created_at,id)`, `(category,status,created_at,id)`,
+  `(category,status,amount,id)`), dan GIN trigram pada `name`.
+  Indeks `(category,status,amount,id)` ditambahkan di Stage 9.1 untuk
+  mendukung kombinasi filter `category` + `status` + sort `amount`
+  (lihat `docs/mvp-design.md` dan `docs/roadmap.md`).
 
 ## 4. Alur Request Utama
 
@@ -366,8 +369,10 @@ melakukan pekerjaan yang tumbuh linear tanpa batas pada tiap request**.
   timeout.
 - **Frontend ringan.** Pagination server-side; virtualisasi ditunda.
 - **Pengukuran wajib.** Validasi dengan `EXPLAIN ANALYZE` lalu k6 pada 1,5 juta
-  record. Kombinasi `q`/filter dengan `sort=amount` belum punya indeks khusus
-  dan menjadi kandidat optimasi berdasarkan hasil ukur.
+  record. Kombinasi `q`/filter dengan `sort=amount` telah diukur dengan
+  `EXPLAIN (ANALYZE, BUFFERS)`; indeks komposit
+  `(category, status, amount, id)` ditambahkan (migration `003`) berdasarkan
+  hasil ukur, bukan asumsi.
 
 ## 6. Keamanan
 

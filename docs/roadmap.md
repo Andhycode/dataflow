@@ -44,6 +44,17 @@ Rancangan teknis MVP dan database: `docs/mvp-design.md`.
   saat query berubah, skeleton/loading, empty state, error + retry, info jumlah
   data per halaman, serta layout responsif 375–1440 px dengan scroll tabel
   internal. `AppHomePage` dihapus; `FoundationPage` tetap di `/foundation`.
+- **Backend Stage 9.1 selesai (Records Query Optimasi):** sorting `amount`
+  menggunakan kolom `NUMERIC` (`records.amount`, bukan teks) dengan alias
+  output `amount::text AS amount_text` agar pengurutan numerik dan presisi
+  JSON tetap terpisah; indeks komposit
+  `records_category_status_amount_id_idx (category, status, amount DESC, id DESC)`
+  ditambahkan via migration `003_records_category_status_amount_index.sql`
+  untuk mengatasi kombinasi filter `category` + `status` + `sort=amount` yang
+  sebelumnya melebihi 3 detik. Terverifikasi via `EXPLAIN (ANALYZE, BUFFERS)`
+  pada 1,5 juta record dan integration test (amount ASC/DESC, tie-breaker ID,
+  paginasi tanpa duplikasi/kehilangan, category+amount, status+amount,
+  category+status+amount, cursor konteks tidak cocok).
 - **Belum dikerjakan:** benchmark beban k6, serta pengerasan/deployment
   produksi.
 

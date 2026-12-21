@@ -18,7 +18,7 @@ func TestBuildListQueryDefault(t *testing.T) {
 		t.Fatalf("buildListQuery() error = %v", err)
 	}
 
-	const want = "SELECT id, code, name, category, status, amount::text, created_at FROM records ORDER BY created_at DESC, id DESC LIMIT $1"
+	const want = "SELECT id, code, name, category, status, amount::text AS amount_text, created_at FROM records ORDER BY records.created_at DESC, records.id DESC LIMIT $1"
 	if query != want {
 		t.Errorf("query =\n%s\nwant:\n%s", query, want)
 	}
@@ -50,7 +50,7 @@ func TestBuildListQueryFiltersSearchAndCursor(t *testing.T) {
 		t.Fatalf("buildListQuery() error = %v", err)
 	}
 
-	const want = `SELECT id, code, name, category, status, amount::text, created_at FROM records WHERE category = $1 AND status = $2 AND (code = $3 OR name ILIKE $4 ESCAPE '\') AND (created_at, id) < ($5, $6) ORDER BY created_at DESC, id DESC LIMIT $7`
+	const want = `SELECT id, code, name, category, status, amount::text AS amount_text, created_at FROM records WHERE category = $1 AND status = $2 AND (code = $3 OR name ILIKE $4 ESCAPE '\') AND (records.created_at, records.id) < ($5, $6) ORDER BY records.created_at DESC, records.id DESC LIMIT $7`
 	if query != want {
 		t.Errorf("query =\n%s\nwant:\n%s", query, want)
 	}
@@ -87,7 +87,7 @@ func TestBuildListQuerySortingAndCursor(t *testing.T) {
 			sort:           SortCreatedAt,
 			order:          OrderAsc,
 			cursorValue:    "2026-05-01T10:20:30.123456Z",
-			wantOrderBy:    "ORDER BY created_at ASC, id ASC",
+			wantOrderBy:    "ORDER BY records.created_at ASC, records.id ASC",
 			wantComparison: ">",
 		},
 		{
@@ -95,7 +95,7 @@ func TestBuildListQuerySortingAndCursor(t *testing.T) {
 			sort:           SortCreatedAt,
 			order:          OrderDesc,
 			cursorValue:    "2026-05-01T10:20:30.123456Z",
-			wantOrderBy:    "ORDER BY created_at DESC, id DESC",
+			wantOrderBy:    "ORDER BY records.created_at DESC, records.id DESC",
 			wantComparison: "<",
 		},
 		{
@@ -103,7 +103,7 @@ func TestBuildListQuerySortingAndCursor(t *testing.T) {
 			sort:           SortAmount,
 			order:          OrderAsc,
 			cursorValue:    "125000.00",
-			wantOrderBy:    "ORDER BY amount ASC, id ASC",
+			wantOrderBy:    "ORDER BY records.amount ASC, records.id ASC",
 			wantComparison: ">",
 		},
 		{
@@ -111,7 +111,7 @@ func TestBuildListQuerySortingAndCursor(t *testing.T) {
 			sort:           SortAmount,
 			order:          OrderDesc,
 			cursorValue:    "125000.00",
-			wantOrderBy:    "ORDER BY amount DESC, id DESC",
+			wantOrderBy:    "ORDER BY records.amount DESC, records.id DESC",
 			wantComparison: "<",
 		},
 	}
@@ -134,10 +134,13 @@ func TestBuildListQuerySortingAndCursor(t *testing.T) {
 			if err != nil {
 				t.Fatalf("buildListQuery() error = %v", err)
 			}
+			if !strings.Contains(query, "amount::text AS amount_text") {
+				t.Errorf("query tidak mengirim amount sebagai teks dengan alias aman: %s", query)
+			}
 			if !strings.Contains(query, tt.wantOrderBy) {
 				t.Errorf("query tidak memuat %q: %s", tt.wantOrderBy, query)
 			}
-			wantPredicate := "(" + string(tt.sort) + ", id) " + tt.wantComparison + " ($1, $2)"
+			wantPredicate := "(records." + string(tt.sort) + ", records.id) " + tt.wantComparison + " ($1, $2)"
 			if !strings.Contains(query, wantPredicate) {
 				t.Errorf("query tidak memuat predikat %q: %s", wantPredicate, query)
 			}

@@ -58,7 +58,7 @@ func buildListQuery(params ListParams) (string, []any, error) {
 		valueArg := addArg(value)
 		idArg := addArg(params.Cursor.ID)
 		where = append(where, fmt.Sprintf(
-			"(%s, id) %s (%s, %s)",
+			"(%s, records.id) %s (%s, %s)",
 			sortColumn,
 			comparison,
 			valueArg,
@@ -68,8 +68,10 @@ func buildListQuery(params ListParams) (string, []any, error) {
 
 	limitArg := addArg(params.Limit + 1)
 
+	// Alias teks sengaja berbeda dari nama kolom agar ORDER BY amount merujuk
+	// kolom NUMERIC, bukan output teks. Response tetap mengirim amount::text.
 	var query strings.Builder
-	query.WriteString("SELECT id, code, name, category, status, amount::text, created_at FROM records")
+	query.WriteString("SELECT id, code, name, category, status, amount::text AS amount_text, created_at FROM records")
 	if len(where) > 0 {
 		query.WriteString(" WHERE ")
 		query.WriteString(strings.Join(where, " AND "))
@@ -85,18 +87,18 @@ func buildListQuery(params ListParams) (string, []any, error) {
 func sortingSQL(sort Sort, order Order) (orderBy, column, comparison string, err error) {
 	switch sort {
 	case SortCreatedAt:
-		column = "created_at"
+		column = "records.created_at"
 	case SortAmount:
-		column = "amount"
+		column = "records.amount"
 	default:
 		return "", "", "", validationError("sort tidak valid")
 	}
 
 	switch order {
 	case OrderAsc:
-		return column + " ASC, id ASC", column, ">", nil
+		return column + " ASC, records.id ASC", column, ">", nil
 	case OrderDesc:
-		return column + " DESC, id DESC", column, "<", nil
+		return column + " DESC, records.id DESC", column, "<", nil
 	default:
 		return "", "", "", validationError("order tidak valid")
 	}

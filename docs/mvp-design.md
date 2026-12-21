@@ -276,13 +276,16 @@ CREATE INDEX records_name_trgm_idx
 | `records_category_created_at_id_idx` | btree `(category, created_at DESC, id DESC)` | Filter `category` + sort default |
 | `records_status_created_at_id_idx` | btree `(status, created_at DESC, id DESC)` | Filter `status` + sort default |
 | `records_category_status_created_at_id_idx` | btree `(category, status, created_at DESC, id DESC)` | Filter `category` + `status` + sort default |
+| `records_category_status_amount_id_idx`     | btree `(category, status, amount DESC, id DESC)`     | Filter `category` + `status` + sort `amount` (ditambahkan Stage 9.1; lihat `docs/architecture.md`) |
 
 Prinsip:
 - Indeks komposit mengikuti urutan: kolom **equality filter** lebih dulu, lalu
   kolom **sort** (`created_at DESC`), terakhir tiebreaker `id DESC`.
 - Tidak membuat indeks untuk setiap kombinasi filter × sort. Kombinasi
-  `sort=amount` dengan filter atau `q` akan diuji dengan `EXPLAIN ANALYZE`;
-  bila lambat, baru tambah indeks komposit/partial yang terukur dibutuhkan.
+  `sort=amount` dengan filter atau `q` diuji dengan `EXPLAIN ANALYZE`;
+  indeks komposit/partial hanya ditambahkan bila hasil ukur melewati anggaran.
+  Kombinasi `category` + `status` + `sort=amount` telah diukur dan diindeks
+  lewat migration `003_records_category_status_amount_index.sql`.
 - Biaya indeks: 5 btree + 1 GIN + PK + unique code pada 1,5 juta baris
   menambah ukuran disk dan waktu seeding. Karena itu seluruh indeks
   `records` dibuat **setelah** `COPY` selesai, lalu `VACUUM (ANALYZE) records`.
@@ -406,8 +409,11 @@ LIMIT $5;  -- limit + 1
   `category`/`status` memakai indeks komposit yang sesuai; sort `amount` tanpa
   filter memakai `records_amount_id_idx`.
 - Kombinasi `q`/filter dengan `sort=amount` dapat memakai Bitmap Index Scan +
-  Sort top-N. Ini kandidat utama yang perlu diperiksa `EXPLAIN ANALYZE` dan
-  hasil k6.
+  Sort top-N. Kombinasi `category` + `status` + `sort=amount` telah diukur
+  dengan `EXPLAIN ANALYZE` dan sekarang dilayani indeks
+  `records_category_status_amount_id_idx` (migration `003`); kombinasi lain
+  (`category` + `amount`, `status` + `amount`) masih memakai
+  `records_amount_id_idx` dengan waktu eksekusi di bawah target.
 
 ### 6.4 Tanpa Count per Request
 - `COUNT(*)` pada 1,5 juta baris (apalagi dengan filter/search) adalah scan
