@@ -1,6 +1,6 @@
 # Rancangan MVP & Database DataFlow
 
-Status: **keputusan desain; backend Stage 1–5 dan frontend Stage 6–8 sudah
+Status: **keputusan desain; backend Stage 1–5 dan frontend Stage 6–9 sudah
 diimplementasikan** (detail implementasi di `docs/architecture.md`).
 Dokumen ini melengkapi `docs/architecture.md` dan `docs/roadmap.md`. Tidak ada
 kode, migrasi, atau dependency yang dibuat pada tahap perencanaan ini.
@@ -103,7 +103,7 @@ Query parameter:
 |-----------|------|---------|----------|
 | `limit` | int | `20` | 1–100 |
 | `cursor` | string | – | Cursor opaque dari respons sebelumnya; maks 512 byte |
-| `q` | string | – | Pencarian substring pada `name`; setelah trim 3–100 karakter |
+| `q` | string | – | Kode persis atau substring `name`; setelah trim 3–100 karakter |
 | `category` | string | – | Salah satu dari 8 kategori valid |
 | `status` | string | – | `active`, `inactive`, `pending` |
 | `sort` | string | `created_at` | `created_at` atau `amount` |
@@ -111,7 +111,9 @@ Query parameter:
 
 Catatan:
 - `q` minimal 3 karakter agar trigram search memakai indeks; permintaan lebih
-  pendek ditolak `400` agar tidak memicu scan lambat.
+  pendek ditolak `400` agar tidak memicu scan lambat. `q` dicocokkan sebagai
+  `code = q` (persis, memakai unique index `code`) ATAU
+  `name ILIKE '%<q>%' ESCAPE '\'` (escape `\`, `%`, `_`; GIN trigram).
 - Bila `q`, filter, `sort`, atau `order` berubah, frontend wajib mereset
   `cursor`. Server menolak cursor yang `sort`/`order`-nya tidak cocok dengan
   parameter request.

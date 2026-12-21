@@ -26,7 +26,7 @@ export function AppNavigation({ onNavigate }: AppNavigationProps) {
               )
             }
           >
-            Ringkasan
+            Records
           </NavLink>
         </li>
       </ul>

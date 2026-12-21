@@ -6,10 +6,10 @@ import {
 } from './components/routing/RouteGuards';
 import { AuthLayout } from './layouts/AuthLayout';
 import { RootLayout } from './layouts/RootLayout';
-import { AppHomePage } from './pages/AppHomePage';
 import { FoundationPage } from './pages/FoundationPage';
 import { LoginPage } from './pages/LoginPage';
 import { NotFoundPage } from './pages/NotFoundPage';
+import { RecordsPage } from './pages/RecordsPage';
 import { RegisterPage } from './pages/RegisterPage';
 
 export const router = createBrowserRouter([
@@ -35,7 +35,7 @@ export const router = createBrowserRouter([
       {
         element: <RootLayout />,
         children: [
-          { path: '/app', element: <AppHomePage /> },
+          { path: '/app', element: <RecordsPage /> },
           { path: '/foundation', element: <FoundationPage /> },
         ],
       },

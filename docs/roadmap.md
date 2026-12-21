@@ -32,11 +32,20 @@ Rancangan teknis MVP dan database: `docs/mvp-design.md`.
   pencegahan submit ganda; integrasi register/login/me lewat Axios service
   yang sama; auth state terpusat; JWT di `sessionStorage`; pemeriksaan `/me`
   saat aplikasi dimuat; protected route; redirect pengguna terautentikasi;
-  logout; dan penanganan 401 global. Setelah login pengguna diarahkan ke `/app`
-  (halaman Ringkasan sementara); `FoundationPage` dipindahkan ke `/foundation`
-  sebagai referensi tanpa tautan di navigasi utama.
-- **Belum dikerjakan:** tabel records di frontend, benchmark k6, serta
-  pengerasan/deployment produksi.
+  logout; dan penanganan 401 global. Setelah login pengguna diarahkan ke `/app`;
+  `FoundationPage` dipindahkan ke `/foundation` sebagai referensi tanpa tautan
+  di navigasi utama.
+- **Frontend Stage 9 selesai (Records UI & Data Integration):** `/app` menjadi
+  halaman Records dengan tabel 6 kolom yang terintegrasi `GET /api/v1/records`
+  melalui `apiClient` dan TanStack Query (Bearer token). Tersedia search
+  kode/nama ter-debounce 350 ms (3–100 karakter) dengan feedback aturan API,
+  filter kategori/status, sorting `created_at`/`amount` dan `asc`/`desc`,
+  pagination cursor `next_cursor` dengan stack cursor di memori, reset cursor
+  saat query berubah, skeleton/loading, empty state, error + retry, info jumlah
+  data per halaman, serta layout responsif 375–1440 px dengan scroll tabel
+  internal. `AppHomePage` dihapus; `FoundationPage` tetap di `/foundation`.
+- **Belum dikerjakan:** benchmark beban k6, serta pengerasan/deployment
+  produksi.
 
 ## Fase 0 — Fondasi & Persiapan (sebagian; k6 belum terpasang)
 - [x] Cek repository dan environment.
@@ -110,7 +119,7 @@ memori).
 endpoint list berada dalam anggaran menuju target ≤ 3 detik; kombinasi lambat
 teridentifikasi beserta rencana optimasinya.
 
-## Fase 5 — Frontend (fondasi Stage 6–8 selesai)
+## Fase 5 — Frontend (Stage 6–9 selesai)
 - [x] Scaffold React + TypeScript + Vite + Tailwind CSS di `frontend/`
       (routing dasar, layout, API client Axios, TanStack Query health check,
       proxy `/api` dan `/healthz` ke Go).
@@ -128,13 +137,20 @@ teridentifikasi beserta rencana optimasinya.
       register/login/me, auth state terpusat, token di `sessionStorage`,
       pemeriksaan sesi `/me` saat load, protected route, redirect pengguna
       terautentikasi, logout, dan penanganan 401. Setelah login diarahkan ke
-      `/app` (Ringkasan sementara); `FoundationPage` di `/foundation` sebagai
-      referensi tanpa tautan navigasi.
-- [ ] Tabel record: search ter-debounce, filter kategori/status, sorting
-      `created_at`/`amount`, tombol berikutnya/sebelumnya dengan stack cursor
-      di memori; reset cursor saat query berubah.
-- [ ] Loading/empty/error state tabel record (state loading/error auth sudah
-      tersedia pada Stage 8).
+      `/app` (kini halaman Records, lihat Stage 9); `FoundationPage` di
+      `/foundation` sebagai referensi tanpa tautan navigasi.
+- [x] Stage 9 — Records UI & data integration: halaman `/app` berisi tabel
+      Kode/Nama/Kategori/Status/Nominal/Tanggal dibuat dari
+      `GET /api/v1/records`, search kode persis atau nama substring dengan
+      debounce 350 ms dan validasi 3–100 karakter, filter kategori/status,
+      sorting `created_at`/`amount` arah `asc`/`desc`, tombol Berikutnya/
+      Sebelumnya dengan stack cursor di memori, reset cursor saat
+      filter/search/sort/order berubah, query key lengkap, dan state
+      skeleton/empty/error + retry manual. Tidak memakai `OFFSET`, `COUNT(*)`,
+      data dummy, atau CRUD.
+- [x] Layout responsif tabel records (wrapper scroll horizontal internal,
+      focusable) dan audit browser 375/640/768/1024/1440 px pada light/dark
+      theme; `FoundationPage` tetap tersedia di `/foundation`.
 
 **Kriteria selesai:** alur register/login dan penelusuran record dapat dipakai
 end-to-end di browser.

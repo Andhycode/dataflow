@@ -1,9 +1,9 @@
 # Arsitektur DataFlow
 
-Status: **backend Stage 1–5 serta frontend Stage 6–8 sudah diimplementasikan**.
-Tabel records frontend, validasi performa k6, serta pengerasan/deployment
-produksi belum selesai. Detail keputusan MVP, skema database, indeks, endpoint,
-dan strategi generator ada di `docs/mvp-design.md`.
+Status: **backend Stage 1–5 serta frontend Stage 6–9 sudah diimplementasikan**.
+Validasi performa k6 serta pengerasan/deployment produksi belum selesai.
+Detail keputusan MVP, skema database, indeks, endpoint, dan strategi generator
+ada di `docs/mvp-design.md`.
 
 ## 1. Tujuan dan Batasan
 
@@ -59,18 +59,19 @@ dan strategi generator ada di `docs/mvp-design.md`.
 - Stage 7 menambahkan design system dan layout responsif tanpa dependency
   baru (lihat bagian Design System di bawah).
 - Stage 8 menambahkan autentikasi frontend: halaman `/login` dan `/register`,
-  protected route `/app` berisi halaman Ringkasan sementara, manajemen sesi
-  terpusat, logout, dan penanganan 401 (lihat bagian Autentikasi Frontend).
+  protected route `/app`, manajemen sesi terpusat, logout, dan penanganan 401
+  (lihat bagian Autentikasi Frontend).
+- Stage 9 mengganti halaman `/app` menjadi halaman **Records** yang
+  terintegrasi `GET /api/v1/records` lewat `apiClient` dan TanStack Query
+  (lihat bagian Records UI & Integrasi Data).
 - Development: Vite mem-proxy `/api` dan `/healthz` ke backend Go. Target
   proxy diatur lewat `DEV_PROXY_TARGET` (default `http://127.0.0.1:8080`).
 - `VITE_API_BASE_URL` opsional berisi **origin** backend (skema + host + port,
   bukan path `/api/v1`); nilai kosong berarti same-origin.
-- Fitur frontend yang belum dibuat: halaman/tabel `records` beserta
-  loading/empty/error state tabel.
-- Tabel `records` akan memakai pencarian nama, filter kategori/status, sorting
-  `created_at`/`amount`, dan pagination keyset server-side (tombol
-  berikutnya/sebelumnya dengan stack cursor di memori). Virtualisasi baris
-  ditunda sampai DOM terbukti berat.
+- Tabel `records` memakai pencarian kode/nama, filter kategori/status, sorting
+  `created_at`/`amount` (`asc`/`desc`), dan pagination keyset server-side
+  (tombol Berikutnya/Sebelumnya dengan stack cursor di memori) tanpa
+  `OFFSET`/`COUNT(*)`. Virtualisasi baris ditunda sampai DOM terbukti berat.
 - Token JWT disimpan di `sessionStorage` key `dataflow-auth-token`. Password
   dan secret tidak disimpan di storage frontend. Risiko XSS dicatat; jangan
   merender HTML dari input pengguna.
@@ -240,8 +241,58 @@ mengembalikan fokus ke tombol menu. Elemen lebar seperti grid/kartu memakai
   dari API ditampilkan jelas (`role="alert"`). Tombol submit dinonaktifkan dan
   handler menolak submit ganda selama request berlangsung (`aria-busy`).
   Register sukses mengarahkan ke `/login` dengan email terisi dan pesan sukses.
-- `pages/AppHomePage.tsx` (`/app`, judul "Ringkasan") adalah halaman sementara
-  area terproteksi; dashboard dan tabel records belum dibuat pada Stage 8.
+- `pages/AppHomePage.tsx` sempat menjadi halaman sementara `/app` pada Stage 8
+  dan dihapus pada Stage 9 ketika `/app` menjadi halaman Records.
+
+#### Records UI & Integrasi Data (Stage 9)
+
+**Kontrak API yang dipakai** (`GET /api/v1/records`, Bearer token):
+
+| Aspek | Implementasi frontend |
+|---|---|
+| Parameter | `limit=20` (konstanta, batas server 1–100), `cursor` hanya bila ada, `category`/`status` whitelist, `q` hanya bila valid, `sort=created_at|amount`, `order=asc|desc` |
+| Response | `data: RecordItem[]` (id, code, name, category, status, amount string, created_at) dan `page: { limit, has_more, next_cursor }`; tanpa total/count |
+| Service | `services/records.ts` memanggil `apiClient.get('/api/v1/records', { params, signal })`; tidak ada HTTP client kedua dan `AbortSignal` dari TanStack Query diteruskan ke Axios |
+| Query | `hooks/useRecords.ts` memakai key `['records', limit, cursor, category, status, q, sort, order]`, `retry: false`; cache memakai `staleTime` global 30 detik sehingga halaman yang baru dikunjungi dapat ditampilkan ulang tanpa request berulang |
+| Tanpa data lama | Tidak memakai `placeholderData`; saat query key baru belum ada di cache, tabel diganti skeleton 6 baris sehingga data filter lama tidak tampil seolah hasil query baru. Perubahan key membatalkan request lama; race condition diuji dengan dua perubahan filter beruntun |
+| Tanpa OFFSET/COUNT | Tidak pernah mengirim `offset`, `count`, atau mengambil seluruh data; total record tidak dihitung di frontend |
+
+**State dan komponen:**
+
+- `pages/RecordsPage.tsx`: state search input, debounced search, kategori,
+  status, sort, order, serta stack cursor `{ filterKey, cursors }` di memori.
+  `filterKey` merangkum query aktif; cursor hanya dipakai bila konteksnya
+  cocok. Handler filter/status/sort/order dan timer debounce search mereset
+  stack ke halaman pertama. Tombol **Berikutnya** menyimpan `next_cursor` saat
+  ini lalu berpindah; **Sebelumnya** memotong stack satu langkah. Next
+  nonaktif saat `has_more=false`/memuat, Previous nonaktif di halaman pertama.
+- `components/records/RecordsFilterPanel.tsx`: input `type="search"` dengan
+  hint dan feedback aturan API, debounce 350 ms, batas 3–100 karakter
+  (`Array.from` menghitung rune/kode poin), serta select Kategori (8 nilai
+  valid), Status (`active|inactive|pending`), Urutkan berdasarkan
+  (`created_at|amount`), dan Arah urutan (`desc|asc`). `q` tidak dikirim saat
+  kosong atau belum valid; status "Menerapkan pencarian..." tampil selama
+  menunggu debounce, dan reset filter mengosongkan search/kategori/status
+  tanpa mengubah sort/order.
+- `components/records/RecordsTable.tsx`: tabel semantik dengan caption
+  `sr-only`, header `scope="col"`, kolom Kode (format `code` monospace), Nama,
+  Kategori (label Indonesia), Status (`Badge` dengan warna/dot), Nominal
+  (`Rp 1.234,56`, `tabular-nums`, rata kanan), dan Tanggal dibuat
+  (`Intl.DateTimeFormat('id-ID')` di dalam `<time dateTime>`). Wrapper
+  `overflow-x-auto` memiliki `role="region"`, `aria-label`, `tabIndex={0}` dan
+  `min-w-[52rem]` pada tabel sehingga mobile tidak overflow halaman.
+- Info jumlah data: `Menampilkan N data di halaman X (batas 20/halaman) · ...`
+  dengan `role="status"`/`aria-live="polite"`, badge Halaman/jumlah data,
+  badge "Hanya baca", serta state `Memuat data records...` / `Data records
+  gagal dimuat`.
+- State: skeleton 6 baris (`role="status"`, `aria-busy="true"`), empty state
+  dibedakan antara dataset kosong dan filter tanpa hasil (dengan tombol reset),
+  error state menampilkan pesan API aman + tombol **Coba lagi** manual
+  (`refetch`, tanpa retry otomatis).
+- `components/ui/Select.tsx`: komponen select design-system dengan label,
+  hint/error, `aria-describedby`, dan focus ring yang sama dengan `Input`.
+- `router.tsx`: `/app` memakai `RecordsPage`; `AppNavigation` hanya menautkan
+  **Records**; `FoundationPage` tetap di `/foundation` tanpa tautan navigasi.
 
 ### Backend (Go + Gin + pgx)
 - Backend Stage 1–5 sudah berjalan: entrypoint `cmd/api`, migrasi

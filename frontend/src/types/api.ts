@@ -44,3 +44,40 @@ export interface LoginResponse {
 export interface MeResponse {
   data: AuthUser;
 }
+
+export type RecordCategory =
+  | 'electronics'
+  | 'fashion'
+  | 'home'
+  | 'books'
+  | 'sports'
+  | 'toys'
+  | 'food'
+  | 'health';
+
+export type RecordStatus = 'active' | 'inactive' | 'pending';
+
+export type RecordsSort = 'created_at' | 'amount';
+
+export type RecordsOrder = 'asc' | 'desc';
+
+export interface RecordItem {
+  id: number;
+  code: string;
+  name: string;
+  category: RecordCategory;
+  status: RecordStatus;
+  amount: string;
+  created_at: string;
+}
+
+export interface RecordsPageInfo {
+  limit: number;
+  has_more: boolean;
+  next_cursor: string;
+}
+
+export interface RecordsResponse {
+  data: RecordItem[];
+  page: RecordsPageInfo;
+}

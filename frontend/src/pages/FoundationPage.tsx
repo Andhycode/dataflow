@@ -402,7 +402,7 @@ export function FoundationPage() {
       <Card className="border-dashed p-5 text-label leading-6 text-muted">
         <strong className="font-semibold text-foreground">Halaman referensi:</strong> galeri
         komponen ini hanya untuk pengujian internal dan tidak ditampilkan di navigasi utama.
-        Alur aplikasi utama berada di halaman Ringkasan setelah login.
+        Alur aplikasi utama berada di halaman Records setelah login.
       </Card>
     </div>
   );

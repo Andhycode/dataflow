@@ -47,11 +47,23 @@ response API yang cepat.
   sama; auth state terpusat dengan token JWT di `sessionStorage`; pemeriksaan
   sesi `/me` saat aplikasi dimuat; protected route dan redirect pengguna
   terautentikasi; logout; serta penanganan 401 global. Setelah login pengguna
-  diarahkan ke `/app` (halaman Ringkasan sementara). `FoundationPage` tetap
-  tersedia di `/foundation` sebagai referensi pengujian tanpa tautan di
+  diarahkan ke `/app` (kini halaman Records, lihat Stage 9). `FoundationPage`
+  tetap tersedia di `/foundation` sebagai referensi pengujian tanpa tautan di
   navigasi utama.
-- **Belum dikerjakan:** tabel records di frontend, benchmark k6, serta
-  pengerasan/deployment produksi.
+- **Frontend Stage 9 selesai (Records UI & Data Integration):** `/app` kini
+  menampilkan halaman Records yang terintegrasi dengan `GET /api/v1/records`
+  lewat `apiClient` (Bearer token) dan TanStack Query. Mencakup tabel 6 kolom
+  (Kode, Nama, Kategori, Status, Nominal, Tanggal dibuat), format Rupiah dan
+  tanggal, info jumlah data per halaman, skeleton/loading, empty state, error
+  + retry manual, pencarian kode/nama dengan debounce 350 ms dan batas 3–100
+  karakter, filter kategori/status, sorting `created_at`/`amount` arah
+  `asc`/`desc`, serta pagination cursor `next_cursor` dengan stack cursor di
+  memori. Perubahan filter/search/sort/order mereset pagination; query key
+  membedakan seluruh parameter; tidak memakai `OFFSET`, `COUNT(*)`, atau data
+  dummy. `AppHomePage` dihapus dan navigasi utama menjadi Records;
+  `FoundationPage` tetap di `/foundation` tanpa tautan navigasi.
+- **Belum dikerjakan:** benchmark beban k6, serta pengerasan/deployment
+  produksi.
 
 ## Kondisi Environment (dicek 2026-12-19)
 
@@ -170,16 +182,17 @@ dataflow/
     └── src/
         ├── components/
         │   ├── layout/   # AppNavigation, Brand
+        │   ├── records/  # RecordsFilterPanel, RecordsTable, RecordsPagination
         │   ├── routing/  # RouteGuards (ProtectedRoute, PublicOnlyRoute, HomeRedirect)
-        │   └── ui/       # Button, Input, Card, Badge, PageHeader, FormAlert
+        │   └── ui/       # Button, Input, Select, Card, Badge, PageHeader, FormAlert
         ├── context/      # AuthProvider, authContext (useAuth)
-        ├── hooks/        # useHealthCheck, useTheme
+        ├── hooks/        # useHealthCheck, useRecords, useTheme
         ├── layouts/      # AuthLayout, RootLayout (shell area terproteksi)
-        ├── pages/        # LoginPage, RegisterPage, AppHomePage, FoundationPage, NotFoundPage
-        ├── services/     # api (Axios), auth, authSession, health
+        ├── pages/        # LoginPage, RegisterPage, RecordsPage, FoundationPage, NotFoundPage
+        ├── services/     # api (Axios), auth, authSession, health, records
         ├── styles/       # index.css: token & tema Tailwind v4
         ├── types/        # tipe kontrak API
-        └── utils/        # apiError, authValidation, cn, queryClient
+        └── utils/        # apiError, authValidation, cn, queryClient, records
 ```
 
 ## Perintah Umum
