@@ -13,7 +13,7 @@ function AccountPanel({ email, onLogout }: { email?: string; onLogout: () => voi
       <p className="mt-1 truncate text-label font-medium text-foreground" title={email}>
         {email ?? '—'}
       </p>
-      <Button variant="outline" size="sm" className="mt-3 w-full" onClick={onLogout}>
+      <Button variant="danger" size="sm" className="mt-3 w-full" onClick={onLogout}>
         Keluar
       </Button>
     </div>

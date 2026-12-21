@@ -8,8 +8,6 @@ import {
 } from '../../utils/records';
 import { Badge } from '../ui/Badge';
 
-const TABLE_MIN_WIDTH = 'min-w-[52rem]';
-
 const headerCellClass =
   'whitespace-nowrap border-b border-border px-3 py-3 text-meta font-semibold uppercase tracking-[0.08em] text-muted sm:px-4';
 
@@ -52,8 +50,8 @@ export function RecordsTable({ records }: { records: RecordItem[] }) {
       tabIndex={0}
       className="focus-ring overflow-x-auto"
     >
-      <table className={cn('w-full border-collapse text-left', TABLE_MIN_WIDTH)}>
-        <caption className="sr-only">Daftar record DataFlow</caption>
+        <table className="w-full border-collapse text-left">
+          <caption className="sr-only">Daftar record DataFlow</caption>
         <RecordsTableHead />
         <tbody>
           {records.map((record) => {
@@ -68,7 +66,7 @@ export function RecordsTable({ records }: { records: RecordItem[] }) {
                     {record.code}
                   </code>
                 </td>
-                <td className={cn(cellClass, 'min-w-[11rem] text-label text-foreground')}>
+                <td className={cn(cellClass, 'text-label text-foreground')}>
                   {record.name}
                 </td>
                 <td className={cn(cellClass, 'whitespace-nowrap text-label text-muted')}>
@@ -106,8 +104,8 @@ export function RecordsTableSkeleton() {
     <div role="status" aria-live="polite" aria-busy="true">
       <span className="sr-only">Memuat data records...</span>
       <div className="overflow-x-auto" aria-hidden="true">
-        <table className={cn('w-full border-collapse text-left', TABLE_MIN_WIDTH)}>
-          <caption className="sr-only">Memuat daftar record</caption>
+          <table className="w-full border-collapse text-left">
+            <caption className="sr-only">Memuat daftar record</caption>
           <RecordsTableHead />
           <tbody>
             {Array.from({ length: 6 }, (_, rowIndex) => (

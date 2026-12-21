@@ -37,67 +37,71 @@
   --container-content: 80rem;
 }
 
-/*
- * Token semantik tema. Nilai light adalah default; .dark menimpa variabel
- * yang sama sehingga utilitas Tailwind otomatis mengikuti tema aktif.
- */
-:root {
-  color-scheme: light;
+  /* Token semantik tema. Nilai light adalah default; .dark menimpa variabel
+   * yang sama sehingga utilitas Tailwind otomatis mengikuti tema aktif.
+   * Warna netral: background putih bersih (light) / hitam netral (dark),
+   * surface abu-abu sangat muda / abu-abu gelap, border abu-abu netral,
+   * teks utama netral, teks sekunder abu-abu. Aksen warna (primary,
+   * success, warning, danger, ring) tetap dipertahankan.
+   * Primary (aksi utama DataFlow) menggunakan hijau sebagai aksen merek.
+   */
+  :root {
+    color-scheme: light;
 
-  --df-background: #f4f7fb;
-  --df-surface: #ffffff;
-  --df-surface-muted: #edf2f7;
-  --df-border: #d4deea;
-  --df-control-border: #718096;
-  --df-foreground: #0f172a;
-  --df-muted: #526176;
-  --df-primary: #0b6b8f;
-  --df-primary-hover: #085571;
-  --df-primary-foreground: #ffffff;
-  --df-secondary: #42526b;
-  --df-secondary-hover: #334155;
-  --df-secondary-foreground: #ffffff;
-  --df-success: #166534;
-  --df-success-foreground: #ffffff;
-  --df-warning: #92400e;
-  --df-warning-foreground: #ffffff;
-  --df-danger: #b91c1c;
-  --df-danger-foreground: #ffffff;
-  --df-ring: #0b6b8f;
+    --df-background: #ffffff;
+    --df-surface: #fafafa;
+    --df-surface-muted: #f5f5f5;
+    --df-border: #e0e0e0;
+    --df-control-border: #737373;
+    --df-foreground: #090909;
+    --df-muted: #666666;
+    --df-primary: #15803d;
+    --df-primary-hover: #166534;
+    --df-primary-foreground: #ffffff;
+    --df-secondary: #42526b;
+    --df-secondary-hover: #334155;
+    --df-secondary-foreground: #ffffff;
+    --df-success: #166534;
+    --df-success-foreground: #ffffff;
+    --df-warning: #92400e;
+    --df-warning-foreground: #ffffff;
+    --df-danger: #b91c1c;
+    --df-danger-foreground: #ffffff;
+    --df-ring: #15803d;
 
-  --df-focus-ring: var(--df-ring);
-  --df-focus-ring-width: 2px;
-  --df-focus-ring-offset: 2px;
+    --df-focus-ring: var(--df-ring);
+    --df-focus-ring-width: 2px;
+    --df-focus-ring-offset: 2px;
 
-  --df-shadow-card: 0 1px 2px rgb(15 23 42 / 0.05), 0 4px 12px rgb(15 23 42 / 0.05);
-}
+    --df-shadow-card: 0 1px 2px rgb(0 0 0 / 0.05), 0 4px 12px rgb(0 0 0 / 0.05);
+  }
 
-:root.dark {
-  color-scheme: dark;
+  :root.dark {
+    color-scheme: dark;
 
-  --df-background: #08111f;
-  --df-surface: #0f1b2d;
-  --df-surface-muted: #16253a;
-  --df-border: #293a52;
-  --df-control-border: #718096;
-  --df-foreground: #f1f5f9;
-  --df-muted: #9fb0c7;
-  --df-primary: #38bdf8;
-  --df-primary-hover: #7dd3fc;
-  --df-primary-foreground: #082f49;
-  --df-secondary: #334155;
-  --df-secondary-hover: #475569;
-  --df-secondary-foreground: #f8fafc;
-  --df-success: #4ade80;
-  --df-success-foreground: #052e16;
-  --df-warning: #fbbf24;
-  --df-warning-foreground: #451a03;
-  --df-danger: #f87171;
-  --df-danger-foreground: #450a0a;
-  --df-ring: #7dd3fc;
+    --df-background: #0a0a0a;
+    --df-surface: #171717;
+    --df-surface-muted: #222222;
+    --df-border: #333333;
+    --df-control-border: #666666;
+    --df-foreground: #ffffff;
+    --df-muted: #a3a3a3;
+    --df-primary: #4ade80;
+    --df-primary-hover: #34d399;
+    --df-primary-foreground: #064e3b;
+    --df-secondary: #334155;
+    --df-secondary-hover: #475569;
+    --df-secondary-foreground: #f8fafc;
+    --df-success: #22c55e;
+    --df-success-foreground: #064e3b;
+    --df-warning: #fbbf24;
+    --df-warning-foreground: #451a03;
+    --df-danger: #f87171;
+    --df-danger-foreground: #450a0a;
+    --df-ring: #4ade80;
 
-  --df-shadow-card: 0 1px 2px rgb(0 0 0 / 0.3), 0 6px 16px rgb(0 0 0 / 0.22);
-}
+    --df-shadow-card: 0 1px 2px rgb(0 0 0 / 0.3), 0 6px 16px rgb(0 0 0 / 0.22);
+  }
 
 @theme inline {
   --color-background: var(--df-background);

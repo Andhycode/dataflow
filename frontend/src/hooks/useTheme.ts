@@ -19,7 +19,7 @@ export function useTheme() {
     document.documentElement.classList.toggle('dark', theme === 'dark');
 
     const themeColorMeta = document.querySelector('meta[name="theme-color"]');
-    themeColorMeta?.setAttribute('content', theme === 'dark' ? '#08111f' : '#f4f7fb');
+    themeColorMeta?.setAttribute('content', theme === 'dark' ? '#0a0a0a' : '#ffffff');
   }, [theme]);
 
   function toggleTheme() {
