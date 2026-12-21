@@ -1,10 +1,9 @@
 # Arsitektur DataFlow
 
-Status: **backend Stage 1–5 dan fondasi frontend Stage 6 sudah
-diimplementasikan**. Halaman login/register dan tabel records frontend,
-validasi performa k6, serta pengerasan/deployment produksi belum selesai.
-Detail keputusan MVP, skema database, indeks, endpoint, dan strategi generator
-ada di `docs/mvp-design.md`.
+Status: **backend Stage 1–5 serta frontend Stage 6–7 sudah diimplementasikan**.
+Halaman login/register dan tabel records frontend, validasi performa k6, serta
+pengerasan/deployment produksi belum selesai. Detail keputusan MVP, skema
+database, indeks, endpoint, dan strategi generator ada di `docs/mvp-design.md`.
 
 ## 1. Tujuan dan Batasan
 
@@ -57,6 +56,8 @@ ada di `docs/mvp-design.md`.
 - Fondasi Stage 6 sudah tersedia di `frontend/`: scaffold React + TS + Vite +
   Tailwind CSS, routing dasar React Router, layout, halaman foundation dan
   404, API client Axios, serta TanStack Query untuk health check `/healthz`.
+- Stage 7 menambahkan design system dan layout responsif tanpa dependency
+  baru (lihat bagian Design System di bawah).
 - Development: Vite mem-proxy `/api` dan `/healthz` ke backend Go. Target
   proxy diatur lewat `DEV_PROXY_TARGET` (default `http://127.0.0.1:8080`).
 - `VITE_API_BASE_URL` opsional berisi **origin** backend (skema + host + port,
@@ -69,6 +70,123 @@ ada di `docs/mvp-design.md`.
   ditunda sampai DOM terbukti berat.
 - Token JWT akan disimpan di `sessionStorage`. Risiko XSS dicatat; jangan
   merender HTML dari input pengguna.
+
+#### Design System & Fondasi Responsif (Stage 7)
+
+Sumber utama token: `frontend/src/styles/index.css` (Tailwind CSS v4
+`@theme` + CSS variables `--df-*`). Komponen memakai token semantik, bukan
+palet mentah, sehingga mode terang/gelap berganti lewat class `.dark` pada
+`<html>` tanpa menduplikasi class Tailwind. Custom variant
+`@custom-variant dark (&:where(.dark, .dark *))` memastikan utilitas `dark:`
+mengikuti class `.dark`, bukan hanya `prefers-color-scheme`.
+
+**Token warna semantik**
+
+| Token | Light | Dark | Peran |
+|-------|-------|------|-------|
+| `background` | `#f4f7fb` | `#08111f` | Latar halaman |
+| `surface` | `#ffffff` | `#0f1b2d` | Card, sidebar, header |
+| `surface-muted` | `#edf2f7` | `#16253a` | Latar sekunder, item nonaktif |
+| `border` | `#d4deea` | `#293a52` | Garis pemisah, border card/badge dekoratif |
+| `control-border` | `#718096` | `#718096` | Border input, button outline, tombol menu (kontras ≥3:1) |
+| `foreground` | `#0f172a` | `#f1f5f9` | Teks utama |
+| `muted` | `#526176` | `#9fb0c7` | Teks sekunder/metadata, placeholder |
+| `primary` | `#0b6b8f` | `#38bdf8` | Aksi utama, tautan aktif |
+| `secondary` | `#42526b` | `#334155` | Aksi sekunder |
+| `success` | `#166534` | `#4ade80` | Status sehat/berhasil |
+| `warning` | `#92400e` | `#fbbf24` | Status degraded/peringatan |
+| `danger` | `#b91c1c` | `#f87171` | Error, aksi destruktif |
+| `ring` | `#0b6b8f` | `#7dd3fc` | Focus ring |
+
+Token turunan: `primary-hover`, `primary-foreground`, `secondary-hover`,
+`secondary-foreground`, dan pasangan `*-foreground` untuk success/warning/
+danger. Kontras pasangan teks/latar dijaga untuk keterbacaan di kedua tema:
+placeholder memakai `text-muted` penuh dan border kontrol memakai
+`control-border` agar memenuhi batas WCAG AA (4.5:1 teks, 3:1 komponen UI).
+
+**Tipografi dan spacing**
+
+| Utilitas | Ukuran / line-height | Penggunaan |
+|-----------|----------------------|------------|
+| `text-meta` | 12px / 16px | Metadata, bantuan, badge |
+| `text-label` | 14px / 20px | Label, navigasi, tombol |
+| `text-body` | 15px / 24px | Teks isi standar |
+| `text-body-lg` | 16px / 26px | Paragraf utama |
+| `text-card-title` | 17px / 24px | Judul card |
+| `text-section-title` | 20px / 28px (24px / 32px di `lg`) | Judul seksi |
+| `text-page-title` | 24px / 32px (30px / 36px di `lg`) | Judul halaman |
+
+Font sans memakai system UI stack (`--font-sans`), kode memakai monospace
+system (`--font-mono`). Spacing memakai skala dasar 4px; lebar konten maksimal
+`max-w-content` = 80rem. Radius yang dipakai: `md` 8px (tombol, input,
+navigasi) dan `lg` 12px (card, item daftar). Shadow semantik `shadow-card`.
+Focus memakai utilitas `focus-ring` (`:focus-visible`, outline 2px solid warna
+`ring`, offset 2px). Skip link memakai utilitas `skip-link` yang mempertahankan
+padding saat fokus. Animasi dan smooth scroll dinonaktifkan saat
+`prefers-reduced-motion: reduce`.
+
+**Breakpoint dan layout**
+
+| Rentang | Layout |
+|---------|--------|
+| Mobile `<640px` | Header dengan brand, tombol tema, tombol menu; panel navigasi disclosure di bawah header; konten 1 kolom, padding 16px; judul halaman 24px |
+| Tablet `640–1023px` | Header dan panel menu yang sama; grid konten dapat 2 kolom; padding 24px; judul halaman 24px |
+| Desktop `≥1024px` (`lg`) | Sidebar sticky 16rem tampil permanen, tombol menu disembunyikan; konten maksimal 80rem, padding 32px; judul halaman 30px dan section title 24px |
+
+Shell layout ada di `frontend/src/layouts/RootLayout.tsx`, berisi skip link
+ke `#main-content` (dengan `scroll-mt-20` agar target tidak tertutup header
+sticky), sidebar desktop, header sticky, panel menu mobile/tablet, area
+konten, dan footer. `AppNavigation` dipakai bersama oleh sidebar dan panel
+mobile. Panel menu selalu dirender dengan atribut `hidden` saat tertutup
+sehingga `aria-controls` pada tombol menu selalu menunjuk elemen yang ada;
+tombol memakai `aria-expanded`. Menu menutup saat navigasi dipilih, saat
+breakpoint mencapai desktop (`min-width: 1024px`), dan dengan Escape sambil
+mengembalikan fokus ke tombol menu. Elemen lebar seperti grid/kartu memakai
+`min-w-0`/`flex-wrap` untuk mencegah horizontal overflow.
+
+**Struktur komponen dasar**
+
+- `components/ui/Button.tsx` + `buttonStyles.ts`: variant `primary`,
+  `secondary`, `outline`, `ghost`, `danger`; ukuran `sm` (32px), `md` (40px),
+  `lg` (44px); `buttonClassName` dipakai ulang untuk tautan bergaya tombol.
+- `components/ui/Input.tsx`: label eksplisit, hint dan error yang keduanya
+  dihubungkan lewat `aria-describedby`, `aria-invalid` saat error, serta
+  placeholder dan border kontrol dengan kontras terjaga.
+- `components/ui/Card.tsx`: container `div` dengan surface, border, radius,
+  dan shadow card; dapat dirender sebagai `section` secara eksplisit lewat
+  prop `as="section"` (dipakai untuk kartu bertopik dengan `aria-labelledby`).
+- `components/ui/Badge.tsx`: variant `neutral`, `primary`, `success`,
+  `warning`, `danger`, opsi dot status.
+- `components/ui/PageHeader.tsx`: eyebrow, judul halaman, deskripsi, dan slot
+  aksi.
+- `components/ThemeToggle.tsx` + `hooks/useTheme.ts`: toggle light/dark,
+  menyimpan preferensi di `localStorage` key `dataflow-theme`. Tanpa
+  preferensi tersimpan, tema awal mengikuti `prefers-color-scheme`; skrip
+  inline kecil di `index.html` menerapkan class sebelum paint untuk mencegah
+  kilatan tema dan tetap memakai fallback `prefers-color-scheme` bila storage
+  diblokir. Tombol toggle tidak menimpa padding ukuran tombol.
+- `components/HealthStatusCard.tsx`: memakai Card (`as="section"`)/Badge/Button
+  dan token; membedakan error jaringan ("Backend tidak terhubung") dari
+  respons HTTP 503 backend hidup dengan database unavailable ("Degraded"),
+  dengan teks netral tanpa alamat dev/proxy yang di-hardcode. Kontrak
+  `/healthz` backend tidak berubah.
+- `pages/NotFoundPage.tsx`: halaman 404 memakai skala `text-page-title` /
+  `lg:text-page-title-lg` agar konsisten dengan judul halaman lain.
+- `pages/FoundationPage.tsx`: galeri living style guide (tipografi, warna,
+  badge, button, input, card, grid responsif, status health check). Bukan
+  dashboard records; login/register dan tabel records tetap di luar Stage 7.
+
+**Keputusan UI/UX**
+
+- Tidak menambah library UI, ikon, atau tema; CSS variables Tailwind v4 +
+  React sudah cukup dan menjaga bundle tetap kecil.
+- Default tema mengikuti preferensi sistem, termasuk saat `localStorage` tidak
+  tersedia; pilihan pengguna tersimpan lokal dan diterapkan sebelum render
+  pertama.
+- Navigasi mobile/tablet memakai disclosure panel sederhana (bukan overlay
+  berat) yang tetap dapat diakses keyboard dan screen reader.
+- Halaman foundation dibatasi sebagai demonstrasi komponen; fitur data
+  berikutnya akan memakai komponen dan token yang sama.
 
 ### Backend (Go + Gin + pgx)
 - Backend Stage 1–5 sudah berjalan: entrypoint `cmd/api`, migrasi

@@ -1,5 +1,8 @@
 import { useHealthCheck } from '../hooks/useHealthCheck';
 import { ApiClientError } from '../utils/apiError';
+import { Badge, type BadgeVariant } from './ui/Badge';
+import { Button } from './ui/Button';
+import { Card } from './ui/Card';
 
 export function HealthStatusCard() {
   const { data, error, isPending, isFetching, refetch } = useHealthCheck();
@@ -9,72 +12,73 @@ export function HealthStatusCard() {
   const errorMessage = error instanceof ApiClientError ? error.message : error?.message;
 
   let statusLabel = 'Menghubungi backend...';
-  let statusDotClass = 'bg-slate-500';
+  let statusVariant: BadgeVariant = 'neutral';
 
   if (!isPending) {
     if (errorMessage) {
       statusLabel = 'Backend tidak terhubung';
-      statusDotClass = 'bg-rose-400';
+      statusVariant = 'danger';
     } else if (isHealthy) {
       statusLabel = 'Backend dan database terhubung';
-      statusDotClass = 'bg-emerald-400';
+      statusVariant = 'success';
     } else if (isDegraded) {
       statusLabel = 'Degraded: backend aktif, database unavailable';
-      statusDotClass = 'bg-amber-400';
+      statusVariant = 'warning';
     } else {
       statusLabel = 'Status backend tidak dikenal';
-      statusDotClass = 'bg-amber-400';
+      statusVariant = 'warning';
     }
   }
 
   return (
-    <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-6">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h2 className="text-base font-semibold text-white">Koneksi Backend</h2>
-          <p className="mt-1 text-sm text-slate-400">
+    <Card as="section" aria-labelledby="health-card-title" className="p-5 sm:p-6">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0">
+          <h3 id="health-card-title" className="text-card-title font-semibold text-foreground">
+            Koneksi Backend
+          </h3>
+          <p className="mt-2 text-label leading-6 text-muted">
             Pemeriksaan ringan ke{' '}
-            <code className="rounded bg-slate-800 px-1.5 py-0.5 text-xs text-cyan-300">
+            <code className="rounded bg-surface-muted px-1.5 py-0.5 text-meta text-foreground">
               /healthz
             </code>{' '}
-            melalui proxy Vite.
+            backend DataFlow.
           </p>
         </div>
-        <button
+        <Button
           type="button"
+          variant="outline"
+          size="sm"
           onClick={() => void refetch()}
           disabled={isFetching}
-          className="shrink-0 rounded-lg border border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-slate-500 hover:text-white disabled:cursor-not-allowed disabled:opacity-60"
+          className="self-start"
         >
           {isFetching ? 'Memeriksa...' : 'Periksa ulang'}
-        </button>
+        </Button>
       </div>
 
-      <div className="mt-4 flex items-center gap-2 text-sm">
-        <span className={`size-2 rounded-full ${statusDotClass}`} aria-hidden="true" />
-        <span className="font-medium text-slate-200">{statusLabel}</span>
+      <div className="mt-4">
+        <Badge variant={statusVariant} dot>
+          {statusLabel}
+        </Badge>
       </div>
 
       {errorMessage ? (
-        <p className="mt-2 text-sm leading-6 text-slate-400">
-          {errorMessage} Pastikan backend Go berjalan di{' '}
-          <code className="rounded bg-slate-800 px-1.5 py-0.5 text-xs text-slate-300">
-            127.0.0.1:8080
-          </code>
-          .
+        <p className="mt-3 text-label leading-6 text-muted">
+          {errorMessage} Pastikan layanan backend dapat dihubungi.
         </p>
       ) : isDegraded ? (
-        <p className="mt-2 text-sm leading-6 text-slate-400">
+        <p className="mt-3 text-label leading-6 text-muted">
           Backend merespons, tetapi layanan database sedang tidak tersedia (unavailable).
           Periksa layanan PostgreSQL.
         </p>
       ) : null}
 
       {data && !errorMessage ? (
-        <p className="mt-2 text-xs text-slate-500">
+        <p className="mt-3 text-meta text-muted">
           Status API: {data.status} · Database: {data.checks.database}
         </p>
       ) : null}
-    </section>
+    </Card>
   );
 }

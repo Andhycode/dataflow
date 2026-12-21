@@ -17,6 +17,16 @@ Rancangan teknis MVP dan database: `docs/mvp-design.md`.
   Tailwind CSS di `frontend/`, routing dasar, layout, Axios API client,
   TanStack Query untuk health check, serta proxy Vite `/api` dan `/healthz` ke
   backend Go.
+- **Frontend Stage 7 selesai:** design system Tailwind CSS v4 (token warna
+  semantik light/dark, skala tipografi, spacing, radius, shadow, focus ring),
+  komponen dasar reusable, layout responsif dengan sidebar desktop dan menu
+  mobile/tablet, serta halaman foundation sebagai galeri komponen. Detail di
+  `docs/architecture.md` bagian Design System.
+- **Frontend Stage 7.1 selesai (Accessibility & UI Polish):** kontras
+  placeholder dan border kontrol, offset skip link, hint/error input, reset
+  menu mobile, `Card` default `div` dengan opsi `as="section"`, fallback tema
+  sistem saat storage tidak tersedia, custom variant `dark`, dan pembersihan
+  token yang tidak terpakai.
 - **Belum dikerjakan:** halaman login/register dan tabel records di frontend,
   validasi performa k6, serta pengerasan/deployment produksi.
 
@@ -92,10 +102,19 @@ memori).
 endpoint list berada dalam anggaran menuju target ≤ 3 detik; kombinasi lambat
 teridentifikasi beserta rencana optimasinya.
 
-## Fase 5 — Frontend (fondasi Stage 6 selesai)
+## Fase 5 — Frontend (fondasi Stage 6–7 selesai)
 - [x] Scaffold React + TypeScript + Vite + Tailwind CSS di `frontend/`
       (routing dasar, layout, API client Axios, TanStack Query health check,
       proxy `/api` dan `/healthz` ke Go).
+- [x] Stage 7 — design system & fondasi responsive: token warna semantik
+      light/dark, skala tipografi, spacing/radius/shadow/focus ring, komponen
+      dasar (`Button`, `Input`, `Card`, `Badge`, `PageHeader`), shell layout
+      dengan sidebar desktop dan menu mobile/tablet, serta halaman foundation
+      sebagai galeri komponen.
+- [x] Stage 7.1 — accessibility & UI polish: kontras placeholder/border
+      kontrol, offset skip link, hint/error input, reset menu mobile, `Card`
+      default `div` + opsi `section`, fallback tema sistem saat storage
+      tidak tersedia, custom variant `dark`, dan pembersihan token.
 - [ ] Halaman register/login, simpan token di `sessionStorage`, redirect ke
       halaman record; tangani 401.
 - [ ] Tabel record: search ter-debounce, filter kategori/status, sorting

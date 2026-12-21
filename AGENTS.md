@@ -31,6 +31,15 @@ response API yang cepat.
 - **Frontend Stage 6 selesai:** scaffold React + TypeScript + Vite +
   Tailwind CSS di `frontend/`, routing dasar, layout, Axios API client,
   TanStack Query untuk health check, serta proxy Vite `/api` dan `/healthz`.
+- **Frontend Stage 7 selesai:** design system Tailwind CSS v4 (token warna
+  semantik light/dark, skala tipografi, spacing, radius, shadow, focus ring),
+  komponen dasar reusable, shell layout responsif (sidebar desktop, menu
+  mobile/tablet), dan halaman foundation sebagai galeri komponen.
+- **Frontend Stage 7.1 selesai (Accessibility & UI Polish):** kontras
+  placeholder dan border kontrol, offset skip link, hint/error input, reset
+  menu mobile, `Card` default `div` dengan opsi `as="section"`, fallback tema
+  sistem saat storage tidak tersedia, custom variant `dark`, dan pembersihan
+  token yang tidak terpakai.
 - **Belum dikerjakan:** halaman login/register dan tabel records di frontend,
   benchmark k6, serta pengerasan/deployment produksi.
 
@@ -100,6 +109,10 @@ Catat perubahan environment penting di bagian ini bila relevan.
 - Pisahkan konfigurasi API base URL lewat env Vite (`VITE_*`).
 - Jaga bundle tetap kecil; hindari library UI berat bila komponen sederhana
   sudah cukup.
+- Gunakan token semantik Tailwind dan komponen `components/ui` yang sudah ada;
+  jangan menambah library UI, ikon, atau tema baru tanpa kebutuhan jelas.
+- Layout responsif: mobile <640px, tablet 640–1023px, desktop ≥1024px (sidebar
+  tampil pada `lg`). Pertahankan dukungan light/dark dan navigasi keyboard.
 
 ## Testing dan Performa
 
@@ -114,7 +127,8 @@ Catat perubahan environment penting di bagian ini bila relevan.
 
 ## Dokumentasi
 
-- `docs/architecture.md` — arsitektur, alur data, strategi performa.
+- `docs/architecture.md` — arsitektur, alur data, strategi performa, design
+  system frontend.
 - `docs/mvp-design.md` — keputusan MVP, endpoint API, skema database, indeks,
   strategi generator, pagination/search/filter/sort.
 - `docs/roadmap.md` — tahapan pengerjaan dan kriteria selesai.
@@ -139,13 +153,16 @@ dataflow/
 │   ├── internal/
 │   └── migrations/   # 001_init.sql, 002_records_indexes.sql
 └── frontend/         # React + TS + Vite + Tailwind CSS
+    ├── index.html    # pre-paint theme init
     └── src/
         ├── components/
-        ├── hooks/
-        ├── layouts/
+        │   ├── layout/   # AppNavigation (sidebar & mobile)
+        │   └── ui/       # Button, Input, Card, Badge, PageHeader
+        ├── hooks/        # useHealthCheck, useTheme
+        ├── layouts/      # RootLayout responsif
         ├── pages/
         ├── services/
-        ├── styles/
+        ├── styles/       # index.css: token & tema Tailwind v4
         ├── types/
         └── utils/
 ```

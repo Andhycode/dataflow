@@ -1,34 +1,162 @@
+import { useEffect, useRef, useState } from 'react';
 import { Link, Outlet } from 'react-router-dom';
+import { ThemeToggle } from '../components/ThemeToggle';
+import { AppNavigation } from '../components/layout/AppNavigation';
+
+function Brand({ onNavigate }: { onNavigate?: () => void }) {
+  return (
+    <Link
+      to="/"
+      onClick={onNavigate}
+      className="focus-ring inline-flex items-center gap-3 rounded-md"
+      aria-label="DataFlow — kembali ke beranda"
+    >
+      <span className="grid size-9 shrink-0 place-items-center rounded-md bg-primary text-label font-bold text-primary-foreground">
+        DF
+      </span>
+      <span className="min-w-0">
+        <span className="block text-label font-semibold tracking-wide text-foreground">
+          DataFlow
+        </span>
+        <span className="block text-meta text-muted">UI Foundation</span>
+      </span>
+    </Link>
+  );
+}
 
 export function RootLayout() {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    const desktopQuery = window.matchMedia('(min-width: 1024px)');
+
+    function handleDesktopChange(event: MediaQueryListEvent) {
+      if (event.matches) {
+        setMenuOpen(false);
+      }
+    }
+
+    desktopQuery.addEventListener('change', handleDesktopChange);
+    return () => desktopQuery.removeEventListener('change', handleDesktopChange);
+  }, []);
+
+  useEffect(() => {
+    if (!menuOpen) {
+      return;
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setMenuOpen(false);
+        menuButtonRef.current?.focus();
+      }
+    }
+
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [menuOpen]);
+
   return (
-    <div className="flex min-h-screen flex-col bg-slate-950 text-slate-100">
-      <header className="border-b border-slate-800/80 bg-slate-950/90">
-        <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-4 px-6 py-4">
-          <Link to="/" className="group inline-flex items-center gap-3">
-            <span className="grid size-9 place-items-center rounded-lg bg-cyan-400 text-sm font-bold text-slate-950 transition group-hover:bg-cyan-300">
-              DF
-            </span>
-            <span>
-              <span className="block text-sm font-semibold tracking-wide text-white">
-                DataFlow
-              </span>
-              <span className="block text-xs text-slate-400">Frontend Foundation</span>
-            </span>
-          </Link>
-          <span className="rounded-full border border-slate-700 px-3 py-1 text-xs text-slate-300">
-            Stage 6
-          </span>
+    <div className="min-h-screen bg-background text-foreground">
+      <a
+        href="#main-content"
+        className="skip-link focus-ring rounded-md bg-surface text-label font-medium text-foreground shadow-card"
+      >
+        Lewati ke konten utama
+      </a>
+
+      <div className="lg:grid lg:min-h-screen lg:grid-cols-[16rem_minmax(0,1fr)]">
+        <aside className="sticky top-0 hidden h-screen flex-col border-r border-border bg-surface px-4 py-5 lg:flex">
+          <Brand />
+          <div className="mt-8 flex-1">
+            <AppNavigation />
+          </div>
+          <div className="rounded-lg border border-border bg-surface-muted p-3">
+            <p className="text-meta font-semibold text-foreground">Stage 7</p>
+            <p className="mt-1 text-meta leading-5 text-muted">
+              Design system & fondasi layout responsif.
+            </p>
+          </div>
+        </aside>
+
+        <div className="flex min-h-screen min-w-0 flex-col">
+          <header className="sticky top-0 z-30 border-b border-border bg-surface/95 backdrop-blur">
+            <div className="flex h-16 items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+              <div className="min-w-0 lg:hidden">
+                <Brand onNavigate={() => setMenuOpen(false)} />
+              </div>
+              <p className="hidden text-label font-medium text-muted lg:block">
+                Design System · Stage 7
+              </p>
+
+              <div className="flex shrink-0 items-center gap-2">
+                <ThemeToggle />
+                <button
+                  ref={menuButtonRef}
+                  type="button"
+                  onClick={() => setMenuOpen((open) => !open)}
+                  aria-expanded={menuOpen}
+                  aria-controls="mobile-navigation"
+                  aria-label={menuOpen ? 'Tutup menu navigasi' : 'Buka menu navigasi'}
+                  className="focus-ring inline-flex size-10 items-center justify-center rounded-md border border-control-border bg-surface text-foreground transition-colors hover:bg-surface-muted lg:hidden"
+                >
+                  {menuOpen ? (
+                    <svg
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                      className="size-5"
+                      aria-hidden="true"
+                    >
+                      <path d="M6 6l12 12M18 6L6 18" />
+                    </svg>
+                  ) : (
+                    <svg
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                      className="size-5"
+                      aria-hidden="true"
+                    >
+                      <path d="M4 7h16M4 12h16M4 17h16" />
+                    </svg>
+                  )}
+                </button>
+              </div>
+            </div>
+
+            <div
+              id="mobile-navigation"
+              hidden={!menuOpen}
+              className="border-t border-border bg-surface px-4 py-4 sm:px-6 lg:hidden"
+            >
+              <AppNavigation onNavigate={() => setMenuOpen(false)} />
+            </div>
+          </header>
+
+          <main
+            id="main-content"
+            tabIndex={-1}
+            className="flex-1 scroll-mt-20 px-4 py-6 focus:outline-none sm:px-6 sm:py-8 lg:px-8 lg:py-10"
+          >
+            <div className="mx-auto w-full max-w-content">
+              <Outlet />
+            </div>
+          </main>
+
+          <footer className="border-t border-border px-4 py-4 sm:px-6 lg:px-8">
+            <div className="mx-auto flex w-full max-w-content flex-col gap-1 text-meta text-muted sm:flex-row sm:items-center sm:justify-between">
+              <span>DataFlow — fondasi UI Stage 7.</span>
+              <span>Halaman login dan tabel records menyusul.</span>
+            </div>
+          </footer>
         </div>
-      </header>
-
-      <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col px-6 py-10">
-        <Outlet />
-      </main>
-
-      <footer className="border-t border-slate-800/80 px-6 py-5 text-center text-xs text-slate-500">
-        DataFlow — fondasi frontend; halaman login dan records menyusul.
-      </footer>
+      </div>
     </div>
   );
 }

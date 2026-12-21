@@ -1,16 +1,139 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Spacing: skala dasar 4px */
+  --spacing: 0.25rem;
+
+  /* Radius */
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+
+  /* Typography scale */
+  --text-meta: 0.75rem;
+  --text-meta--line-height: 1rem;
+  --text-label: 0.875rem;
+  --text-label--line-height: 1.25rem;
+  --text-body: 0.9375rem;
+  --text-body--line-height: 1.5rem;
+  --text-body-lg: 1rem;
+  --text-body-lg--line-height: 1.625rem;
+  --text-card-title: 1.0625rem;
+  --text-card-title--line-height: 1.5rem;
+  --text-section-title: 1.25rem;
+  --text-section-title--line-height: 1.75rem;
+  --text-section-title-lg: 1.5rem;
+  --text-section-title-lg--line-height: 2rem;
+  --text-page-title: 1.5rem;
+  --text-page-title--line-height: 2rem;
+  --text-page-title-lg: 1.875rem;
+  --text-page-title-lg--line-height: 2.25rem;
+
+  /* Container */
+  --container-content: 80rem;
+}
+
+/*
+ * Token semantik tema. Nilai light adalah default; .dark menimpa variabel
+ * yang sama sehingga utilitas Tailwind otomatis mengikuti tema aktif.
+ */
+:root {
+  color-scheme: light;
+
+  --df-background: #f4f7fb;
+  --df-surface: #ffffff;
+  --df-surface-muted: #edf2f7;
+  --df-border: #d4deea;
+  --df-control-border: #718096;
+  --df-foreground: #0f172a;
+  --df-muted: #526176;
+  --df-primary: #0b6b8f;
+  --df-primary-hover: #085571;
+  --df-primary-foreground: #ffffff;
+  --df-secondary: #42526b;
+  --df-secondary-hover: #334155;
+  --df-secondary-foreground: #ffffff;
+  --df-success: #166534;
+  --df-success-foreground: #ffffff;
+  --df-warning: #92400e;
+  --df-warning-foreground: #ffffff;
+  --df-danger: #b91c1c;
+  --df-danger-foreground: #ffffff;
+  --df-ring: #0b6b8f;
+
+  --df-focus-ring: var(--df-ring);
+  --df-focus-ring-width: 2px;
+  --df-focus-ring-offset: 2px;
+
+  --df-shadow-card: 0 1px 2px rgb(15 23 42 / 0.05), 0 4px 12px rgb(15 23 42 / 0.05);
+}
+
+:root.dark {
+  color-scheme: dark;
+
+  --df-background: #08111f;
+  --df-surface: #0f1b2d;
+  --df-surface-muted: #16253a;
+  --df-border: #293a52;
+  --df-control-border: #718096;
+  --df-foreground: #f1f5f9;
+  --df-muted: #9fb0c7;
+  --df-primary: #38bdf8;
+  --df-primary-hover: #7dd3fc;
+  --df-primary-foreground: #082f49;
+  --df-secondary: #334155;
+  --df-secondary-hover: #475569;
+  --df-secondary-foreground: #f8fafc;
+  --df-success: #4ade80;
+  --df-success-foreground: #052e16;
+  --df-warning: #fbbf24;
+  --df-warning-foreground: #451a03;
+  --df-danger: #f87171;
+  --df-danger-foreground: #450a0a;
+  --df-ring: #7dd3fc;
+
+  --df-shadow-card: 0 1px 2px rgb(0 0 0 / 0.3), 0 6px 16px rgb(0 0 0 / 0.22);
+}
+
+@theme inline {
+  --color-background: var(--df-background);
+  --color-surface: var(--df-surface);
+  --color-surface-muted: var(--df-surface-muted);
+  --color-border: var(--df-border);
+  --color-control-border: var(--df-control-border);
+  --color-foreground: var(--df-foreground);
+  --color-muted: var(--df-muted);
+  --color-primary: var(--df-primary);
+  --color-primary-hover: var(--df-primary-hover);
+  --color-primary-foreground: var(--df-primary-foreground);
+  --color-secondary: var(--df-secondary);
+  --color-secondary-hover: var(--df-secondary-hover);
+  --color-secondary-foreground: var(--df-secondary-foreground);
+  --color-success: var(--df-success);
+  --color-success-foreground: var(--df-success-foreground);
+  --color-warning: var(--df-warning);
+  --color-warning-foreground: var(--df-warning-foreground);
+  --color-danger: var(--df-danger);
+  --color-danger-foreground: var(--df-danger-foreground);
+  --color-ring: var(--df-ring);
+  --shadow-card: var(--df-shadow-card);
+}
+
 @layer base {
   html {
-    color-scheme: dark;
+    scroll-behavior: smooth;
   }
 
   body {
     margin: 0;
     min-height: 100vh;
-    background-color: #020617;
-    color: #f1f5f9;
-    font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background-color: var(--df-background);
+    color: var(--df-foreground);
+    font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
@@ -20,6 +143,55 @@
   }
 
   code {
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-family: var(--font-mono);
+  }
+}
+
+@utility focus-ring {
+  &:focus-visible {
+    outline: var(--df-focus-ring-width) solid var(--df-focus-ring);
+    outline-offset: var(--df-focus-ring-offset);
+  }
+}
+
+@utility skip-link {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border-width: 0;
+
+  &:focus {
+    position: fixed;
+    top: 1rem;
+    left: 1rem;
+    z-index: 50;
+    width: auto;
+    height: auto;
+    margin: 0;
+    padding: 0.5rem 1rem;
+    overflow: visible;
+    clip: auto;
+    clip-path: none;
+    white-space: normal;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }
