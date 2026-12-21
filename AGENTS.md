@@ -40,8 +40,18 @@ response API yang cepat.
   menu mobile, `Card` default `div` dengan opsi `as="section"`, fallback tema
   sistem saat storage tidak tersedia, custom variant `dark`, dan pembersihan
   token yang tidak terpakai.
-- **Belum dikerjakan:** halaman login/register dan tabel records di frontend,
-  benchmark k6, serta pengerasan/deployment produksi.
+- **Frontend Stage 8 selesai (Authentication UI & Frontend Integration):**
+  halaman login/register dengan validasi klien, loading, error API, dan
+  pencegahan submit ganda; integrasi `POST /api/v1/auth/register`,
+  `POST /api/v1/auth/login`, dan `GET /api/v1/auth/me` lewat Axios service yang
+  sama; auth state terpusat dengan token JWT di `sessionStorage`; pemeriksaan
+  sesi `/me` saat aplikasi dimuat; protected route dan redirect pengguna
+  terautentikasi; logout; serta penanganan 401 global. Setelah login pengguna
+  diarahkan ke `/app` (halaman Ringkasan sementara). `FoundationPage` tetap
+  tersedia di `/foundation` sebagai referensi pengujian tanpa tautan di
+  navigasi utama.
+- **Belum dikerjakan:** tabel records di frontend, benchmark k6, serta
+  pengerasan/deployment produksi.
 
 ## Kondisi Environment (dicek 2026-12-19)
 
@@ -113,6 +123,9 @@ Catat perubahan environment penting di bagian ini bila relevan.
   jangan menambah library UI, ikon, atau tema baru tanpa kebutuhan jelas.
 - Layout responsif: mobile <640px, tablet 640–1023px, desktop ≥1024px (sidebar
   tampil pada `lg`). Pertahankan dukungan light/dark dan navigasi keyboard.
+- Token JWT hanya disimpan di `sessionStorage` (`dataflow-auth-token`); jangan
+  menyimpan password/secret. Semua request lewat `apiClient` (Axios) dan
+  tangani 401 secara terpusat melalui `AuthProvider`/`notifySessionExpired`.
 
 ## Testing dan Performa
 
@@ -156,15 +169,17 @@ dataflow/
     ├── index.html    # pre-paint theme init
     └── src/
         ├── components/
-        │   ├── layout/   # AppNavigation (sidebar & mobile)
-        │   └── ui/       # Button, Input, Card, Badge, PageHeader
+        │   ├── layout/   # AppNavigation, Brand
+        │   ├── routing/  # RouteGuards (ProtectedRoute, PublicOnlyRoute, HomeRedirect)
+        │   └── ui/       # Button, Input, Card, Badge, PageHeader, FormAlert
+        ├── context/      # AuthProvider, authContext (useAuth)
         ├── hooks/        # useHealthCheck, useTheme
-        ├── layouts/      # RootLayout responsif
-        ├── pages/
-        ├── services/
+        ├── layouts/      # AuthLayout, RootLayout (shell area terproteksi)
+        ├── pages/        # LoginPage, RegisterPage, AppHomePage, FoundationPage, NotFoundPage
+        ├── services/     # api (Axios), auth, authSession, health
         ├── styles/       # index.css: token & tema Tailwind v4
-        ├── types/
-        └── utils/
+        ├── types/        # tipe kontrak API
+        └── utils/        # apiError, authValidation, cn, queryClient
 ```
 
 ## Perintah Umum

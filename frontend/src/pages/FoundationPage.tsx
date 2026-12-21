@@ -129,9 +129,9 @@ export function FoundationPage() {
   return (
     <div className="space-y-10 sm:space-y-12">
       <PageHeader
-        eyebrow="Stage 7 · Design System"
+        eyebrow="Design System · Referensi"
         title="Fondasi UI/UX DataFlow"
-        description="Token desain, komponen dasar, dan layout responsif untuk aplikasi pengelolaan data berskala besar. Halaman ini menjadi galeri acuan sebelum halaman login dan records dibangun."
+        description="Token desain, komponen dasar, dan layout responsif untuk aplikasi pengelolaan data berskala besar. Halaman ini adalah referensi pengujian komponen dan tidak ditautkan dari navigasi utama aplikasi."
         actions={
           <>
             <Badge variant="primary" dot>
@@ -400,8 +400,9 @@ export function FoundationPage() {
       </Section>
 
       <Card className="border-dashed p-5 text-label leading-6 text-muted">
-        <strong className="font-semibold text-foreground">Di luar Stage 7:</strong> halaman
-        register/login, penyimpanan token, proteksi route, dan tabel records belum dibuat.
+        <strong className="font-semibold text-foreground">Halaman referensi:</strong> galeri
+        komponen ini hanya untuk pengujian internal dan tidak ditampilkan di navigasi utama.
+        Alur aplikasi utama berada di halaman Ringkasan setelah login.
       </Card>
     </div>
   );

@@ -1,5 +1,5 @@
 import { useHealthCheck } from '../hooks/useHealthCheck';
-import { ApiClientError } from '../utils/apiError';
+import { getApiErrorMessage } from '../utils/apiError';
 import { Badge, type BadgeVariant } from './ui/Badge';
 import { Button } from './ui/Button';
 import { Card } from './ui/Card';
@@ -9,7 +9,7 @@ export function HealthStatusCard() {
 
   const isHealthy = data?.status === 'ok' && data.checks.database === 'ok';
   const isDegraded = data !== undefined && !isHealthy;
-  const errorMessage = error instanceof ApiClientError ? error.message : error?.message;
+  const errorMessage = error ? getApiErrorMessage(error) : undefined;
 
   let statusLabel = 'Menghubungi backend...';
   let statusVariant: BadgeVariant = 'neutral';

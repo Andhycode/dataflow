@@ -33,6 +33,18 @@ function hasApiErrorPayload(value: unknown): value is ApiErrorPayload {
   );
 }
 
+export function getApiErrorMessage(error: unknown): string {
+  if (error instanceof ApiClientError) {
+    return error.message;
+  }
+
+  if (error instanceof Error && error.message) {
+    return error.message;
+  }
+
+  return FALLBACK_MESSAGE;
+}
+
 export function normalizeApiError(error: unknown): ApiClientError {
   if (error instanceof ApiClientError) {
     return error;

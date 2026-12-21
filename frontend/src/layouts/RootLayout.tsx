@@ -1,30 +1,27 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, Outlet } from 'react-router-dom';
-import { ThemeToggle } from '../components/ThemeToggle';
+import { Outlet } from 'react-router-dom';
+import { Brand } from '../components/layout/Brand';
 import { AppNavigation } from '../components/layout/AppNavigation';
+import { ThemeToggle } from '../components/ThemeToggle';
+import { Button } from '../components/ui/Button';
+import { useAuth } from '../context/authContext';
 
-function Brand({ onNavigate }: { onNavigate?: () => void }) {
+function AccountPanel({ email, onLogout }: { email?: string; onLogout: () => void }) {
   return (
-    <Link
-      to="/"
-      onClick={onNavigate}
-      className="focus-ring inline-flex items-center gap-3 rounded-md"
-      aria-label="DataFlow — kembali ke beranda"
-    >
-      <span className="grid size-9 shrink-0 place-items-center rounded-md bg-primary text-label font-bold text-primary-foreground">
-        DF
-      </span>
-      <span className="min-w-0">
-        <span className="block text-label font-semibold tracking-wide text-foreground">
-          DataFlow
-        </span>
-        <span className="block text-meta text-muted">UI Foundation</span>
-      </span>
-    </Link>
+    <div className="rounded-lg border border-border bg-surface-muted p-3">
+      <p className="text-meta font-semibold uppercase tracking-[0.14em] text-muted">Akun</p>
+      <p className="mt-1 truncate text-label font-medium text-foreground" title={email}>
+        {email ?? '—'}
+      </p>
+      <Button variant="outline" size="sm" className="mt-3 w-full" onClick={onLogout}>
+        Keluar
+      </Button>
+    </div>
   );
 }
 
 export function RootLayout() {
+  const { user, logout } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
 
@@ -57,6 +54,11 @@ export function RootLayout() {
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [menuOpen]);
 
+  function handleLogout() {
+    setMenuOpen(false);
+    logout();
+  }
+
   return (
     <div className="min-h-screen bg-background text-foreground">
       <a
@@ -68,16 +70,11 @@ export function RootLayout() {
 
       <div className="lg:grid lg:min-h-screen lg:grid-cols-[16rem_minmax(0,1fr)]">
         <aside className="sticky top-0 hidden h-screen flex-col border-r border-border bg-surface px-4 py-5 lg:flex">
-          <Brand />
+          <Brand subtitle="Workspace" />
           <div className="mt-8 flex-1">
             <AppNavigation />
           </div>
-          <div className="rounded-lg border border-border bg-surface-muted p-3">
-            <p className="text-meta font-semibold text-foreground">Stage 7</p>
-            <p className="mt-1 text-meta leading-5 text-muted">
-              Design system & fondasi layout responsif.
-            </p>
-          </div>
+          <AccountPanel email={user?.email} onLogout={handleLogout} />
         </aside>
 
         <div className="flex min-h-screen min-w-0 flex-col">
@@ -86,9 +83,7 @@ export function RootLayout() {
               <div className="min-w-0 lg:hidden">
                 <Brand onNavigate={() => setMenuOpen(false)} />
               </div>
-              <p className="hidden text-label font-medium text-muted lg:block">
-                Design System · Stage 7
-              </p>
+              <p className="hidden text-label font-medium text-muted lg:block">Workspace</p>
 
               <div className="flex shrink-0 items-center gap-2">
                 <ThemeToggle />
@@ -135,7 +130,10 @@ export function RootLayout() {
               hidden={!menuOpen}
               className="border-t border-border bg-surface px-4 py-4 sm:px-6 lg:hidden"
             >
-              <AppNavigation onNavigate={() => setMenuOpen(false)} />
+              <div className="flex flex-col gap-6">
+                <AppNavigation onNavigate={() => setMenuOpen(false)} />
+                <AccountPanel email={user?.email} onLogout={handleLogout} />
+              </div>
             </div>
           </header>
 
@@ -151,8 +149,8 @@ export function RootLayout() {
 
           <footer className="border-t border-border px-4 py-4 sm:px-6 lg:px-8">
             <div className="mx-auto flex w-full max-w-content flex-col gap-1 text-meta text-muted sm:flex-row sm:items-center sm:justify-between">
-              <span>DataFlow — fondasi UI Stage 7.</span>
-              <span>Halaman login dan tabel records menyusul.</span>
+              <span>DataFlow — workspace data.</span>
+              <span>Area terproteksi.</span>
             </div>
           </footer>
         </div>

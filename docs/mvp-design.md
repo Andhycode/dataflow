@@ -1,6 +1,7 @@
 # Rancangan MVP & Database DataFlow
 
-Status: **keputusan desain (belum diimplementasikan)**.
+Status: **keputusan desain; backend Stage 1–5 dan frontend Stage 6–8 sudah
+diimplementasikan** (detail implementasi di `docs/architecture.md`).
 Dokumen ini melengkapi `docs/architecture.md` dan `docs/roadmap.md`. Tidak ada
 kode, migrasi, atau dependency yang dibuat pada tahap perencanaan ini.
 
@@ -159,9 +160,10 @@ Kode status yang dipakai: `400` validasi, `401` auth/token tidak valid,
 - Password di-hash bcrypt; login salah selalu pesan generik.
 - Produksi: frontend dan API same-origin (Go menyajikan `frontend/dist`),
   dev: Vite proxy `/api` ke backend sehingga tidak perlu CORS longgar.
-- Token disimpan di `sessionStorage` frontend. Konsekuensi: rentan bila ada
-  XSS; mitigasi di MVP adalah tidak merender HTML dari input user. Bila butuh
-  keamanan lebih tinggi nanti, pertimbangkan cookie `HttpOnly` + CSRF.
+- Token disimpan di `sessionStorage` frontend (key `dataflow-auth-token`).
+  Konsekuensi: rentan bila ada XSS; mitigasi di MVP adalah tidak merender HTML
+  dari input user. Bila butuh keamanan lebih tinggi nanti, pertimbangkan cookie
+  `HttpOnly` + CSRF.
 
 ## 3. Database Schema & Relasi
 

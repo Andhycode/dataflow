@@ -1,9 +1,9 @@
 # Arsitektur DataFlow
 
-Status: **backend Stage 1–5 serta frontend Stage 6–7 sudah diimplementasikan**.
-Halaman login/register dan tabel records frontend, validasi performa k6, serta
-pengerasan/deployment produksi belum selesai. Detail keputusan MVP, skema
-database, indeks, endpoint, dan strategi generator ada di `docs/mvp-design.md`.
+Status: **backend Stage 1–5 serta frontend Stage 6–8 sudah diimplementasikan**.
+Tabel records frontend, validasi performa k6, serta pengerasan/deployment
+produksi belum selesai. Detail keputusan MVP, skema database, indeks, endpoint,
+dan strategi generator ada di `docs/mvp-design.md`.
 
 ## 1. Tujuan dan Batasan
 
@@ -58,17 +58,21 @@ database, indeks, endpoint, dan strategi generator ada di `docs/mvp-design.md`.
   404, API client Axios, serta TanStack Query untuk health check `/healthz`.
 - Stage 7 menambahkan design system dan layout responsif tanpa dependency
   baru (lihat bagian Design System di bawah).
+- Stage 8 menambahkan autentikasi frontend: halaman `/login` dan `/register`,
+  protected route `/app` berisi halaman Ringkasan sementara, manajemen sesi
+  terpusat, logout, dan penanganan 401 (lihat bagian Autentikasi Frontend).
 - Development: Vite mem-proxy `/api` dan `/healthz` ke backend Go. Target
   proxy diatur lewat `DEV_PROXY_TARGET` (default `http://127.0.0.1:8080`).
 - `VITE_API_BASE_URL` opsional berisi **origin** backend (skema + host + port,
   bukan path `/api/v1`); nilai kosong berarti same-origin.
-- Rencana fitur frontend lanjutan (belum dibuat): halaman login/register dan
-  halaman tabel `records`.
+- Fitur frontend yang belum dibuat: halaman/tabel `records` beserta
+  loading/empty/error state tabel.
 - Tabel `records` akan memakai pencarian nama, filter kategori/status, sorting
   `created_at`/`amount`, dan pagination keyset server-side (tombol
   berikutnya/sebelumnya dengan stack cursor di memori). Virtualisasi baris
   ditunda sampai DOM terbukti berat.
-- Token JWT akan disimpan di `sessionStorage`. Risiko XSS dicatat; jangan
+- Token JWT disimpan di `sessionStorage` key `dataflow-auth-token`. Password
+  dan secret tidak disimpan di storage frontend. Risiko XSS dicatat; jangan
   merender HTML dari input pengguna.
 
 #### Design System & Fondasi Responsif (Stage 7)
@@ -174,7 +178,8 @@ mengembalikan fokus ke tombol menu. Elemen lebar seperti grid/kartu memakai
   `lg:text-page-title-lg` agar konsisten dengan judul halaman lain.
 - `pages/FoundationPage.tsx`: galeri living style guide (tipografi, warna,
   badge, button, input, card, grid responsif, status health check). Bukan
-  dashboard records; login/register dan tabel records tetap di luar Stage 7.
+  dashboard records; dapat diakses di `/foundation` (terproteksi) sebagai
+  referensi pengujian dan tidak ditautkan dari navigasi utama.
 
 **Keputusan UI/UX**
 
@@ -187,6 +192,56 @@ mengembalikan fokus ke tombol menu. Elemen lebar seperti grid/kartu memakai
   berat) yang tetap dapat diakses keyboard dan screen reader.
 - Halaman foundation dibatasi sebagai demonstrasi komponen; fitur data
   berikutnya akan memakai komponen dan token yang sama.
+
+#### Autentikasi Frontend (Stage 8)
+
+**Kontrak API** (mengikuti implementasi backend tanpa perubahan):
+
+| Aksi | Request | Respons sukses | Error relevan |
+|---|---|---|---|
+| Register | `POST /api/v1/auth/register` `{ email, password }` | `201 { data: { id, email, created_at } }` | `400 VALIDATION_ERROR`, `409 EMAIL_TAKEN` |
+| Login | `POST /api/v1/auth/login` `{ email, password }` | `200 { data: { token, token_type: "Bearer", expires_at, user: { id, email } } }` | `400 VALIDATION_ERROR`, `401 INVALID_CREDENTIALS` |
+| Profil sesi | `GET /api/v1/auth/me` + `Authorization: Bearer <token>` | `200 { data: { id, email, created_at } }` | `401 UNAUTHORIZED` |
+
+- `services/auth.ts` memakai `apiClient` yang sama; tidak ada HTTP client
+  kedua. `services/api.ts` memasang header `Authorization: Bearer <token>` dari
+  `services/authSession.ts` pada setiap request.
+- Response interceptor menormalkan error lewat `utils/apiError.ts` dan memicu
+  `notifySessionExpired()` pada 401, kecuali request login (401 login adalah
+  `INVALID_CREDENTIALS` dan cukup ditampilkan di form). Ini menangani token
+  kedaluwarsa saat `/me` maupun request terproteksi berikutnya.
+- `services/authSession.ts` menyimpan token di `sessionStorage`
+  (`dataflow-auth-token`) dengan fallback memori tab bila storage diblokir.
+  Tidak ada password atau data sensitif lain di storage.
+- `context/AuthProvider.tsx` memegang status `checking | authenticated |
+  unauthenticated`, `user`, dan aksi `login`, `register`, `logout` yang
+  diekspos lewat `useAuth()`. Saat aplikasi dimuat dan token tersedia, satu
+  query `/me` (`queryKey: ['auth', 'me']`, `enabled` hanya bila token ada,
+  `retry: false`, `staleTime: Infinity`) memeriksa sesi. Login mengisi cache
+  user langsung sehingga tidak memanggil `/me` tambahan; logout/401 menghapus
+  token dan state auth.
+- Route guard ada di `components/routing/RouteGuards.tsx`:
+  - `/` → redirect ke `/app` (sudah login) atau `/login` (belum).
+  - `/login` dan `/register` → `PublicOnlyRoute`; pengguna terautentikasi
+    dialihkan ke `/app`.
+  - `/app` dan `/foundation` → `ProtectedRoute`; pengguna belum login
+    dialihkan ke `/login`.
+  - Selama status `checking`, ditampilkan state "Memeriksa sesi..." sehingga
+    tidak terjadi flicker atau infinite redirect.
+- `layouts/AuthLayout.tsx` dipakai halaman login/register dan 404 (header brand
+  + theme toggle, card terpusat `max-w-md`). `layouts/RootLayout.tsx` adalah
+  shell area terproteksi: sidebar desktop, menu mobile/tablet yang tetap
+  mendukung Escape/resize, panel akun berisi email dan tombol Keluar.
+  `AppNavigation` hanya menampilkan tautan **Ringkasan**; galeri komponen tidak
+  muncul di navigasi utama.
+- `pages/LoginPage.tsx` dan `pages/RegisterPage.tsx` memakai `Card`, `Input`,
+  `Button`, dan `FormAlert`. Validasi klien mencakup email (trim, lowercase,
+  maks 254) dan password register 8–72 byte serta konfirmasi password; error
+  dari API ditampilkan jelas (`role="alert"`). Tombol submit dinonaktifkan dan
+  handler menolak submit ganda selama request berlangsung (`aria-busy`).
+  Register sukses mengarahkan ke `/login` dengan email terisi dan pesan sukses.
+- `pages/AppHomePage.tsx` (`/app`, judul "Ringkasan") adalah halaman sementara
+  area terproteksi; dashboard dan tabel records belum dibuat pada Stage 8.
 
 ### Backend (Go + Gin + pgx)
 - Backend Stage 1–5 sudah berjalan: entrypoint `cmd/api`, migrasi
@@ -274,6 +329,9 @@ melakukan pekerjaan yang tumbuh linear tanpa batas pada tiap request**.
   generik.
 - Semua endpoint `/api/v1/records` dan `/api/v1/auth/me` wajib Bearer token.
   Tidak ada otorisasi per-kepemilikan karena `records` bersama di MVP.
+- Frontend menyimpan JWT hanya di `sessionStorage` key `dataflow-auth-token`;
+  logout dan respons 401 menghapus token serta state auth. Password tidak
+  pernah disimpan di storage atau ditampilkan ulang.
 
 ## 7. Deployment Native (Rencana)
 

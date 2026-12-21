@@ -27,8 +27,16 @@ Rancangan teknis MVP dan database: `docs/mvp-design.md`.
   menu mobile, `Card` default `div` dengan opsi `as="section"`, fallback tema
   sistem saat storage tidak tersedia, custom variant `dark`, dan pembersihan
   token yang tidak terpakai.
-- **Belum dikerjakan:** halaman login/register dan tabel records di frontend,
-  validasi performa k6, serta pengerasan/deployment produksi.
+- **Frontend Stage 8 selesai (Authentication UI & Frontend Integration):**
+  halaman Login/Register dengan validasi klien, loading, error API, dan
+  pencegahan submit ganda; integrasi register/login/me lewat Axios service
+  yang sama; auth state terpusat; JWT di `sessionStorage`; pemeriksaan `/me`
+  saat aplikasi dimuat; protected route; redirect pengguna terautentikasi;
+  logout; dan penanganan 401 global. Setelah login pengguna diarahkan ke `/app`
+  (halaman Ringkasan sementara); `FoundationPage` dipindahkan ke `/foundation`
+  sebagai referensi tanpa tautan di navigasi utama.
+- **Belum dikerjakan:** tabel records di frontend, benchmark k6, serta
+  pengerasan/deployment produksi.
 
 ## Fase 0 — Fondasi & Persiapan (sebagian; k6 belum terpasang)
 - [x] Cek repository dan environment.
@@ -102,7 +110,7 @@ memori).
 endpoint list berada dalam anggaran menuju target ≤ 3 detik; kombinasi lambat
 teridentifikasi beserta rencana optimasinya.
 
-## Fase 5 — Frontend (fondasi Stage 6–7 selesai)
+## Fase 5 — Frontend (fondasi Stage 6–8 selesai)
 - [x] Scaffold React + TypeScript + Vite + Tailwind CSS di `frontend/`
       (routing dasar, layout, API client Axios, TanStack Query health check,
       proxy `/api` dan `/healthz` ke Go).
@@ -115,12 +123,18 @@ teridentifikasi beserta rencana optimasinya.
       kontrol, offset skip link, hint/error input, reset menu mobile, `Card`
       default `div` + opsi `section`, fallback tema sistem saat storage
       tidak tersedia, custom variant `dark`, dan pembersihan token.
-- [ ] Halaman register/login, simpan token di `sessionStorage`, redirect ke
-      halaman record; tangani 401.
+- [x] Stage 8 — authentication UI & frontend integration: halaman login/register,
+      validasi klien, loading/error, pencegahan submit ganda, integrasi
+      register/login/me, auth state terpusat, token di `sessionStorage`,
+      pemeriksaan sesi `/me` saat load, protected route, redirect pengguna
+      terautentikasi, logout, dan penanganan 401. Setelah login diarahkan ke
+      `/app` (Ringkasan sementara); `FoundationPage` di `/foundation` sebagai
+      referensi tanpa tautan navigasi.
 - [ ] Tabel record: search ter-debounce, filter kategori/status, sorting
       `created_at`/`amount`, tombol berikutnya/sebelumnya dengan stack cursor
       di memori; reset cursor saat query berubah.
-- [ ] Loading/empty/error state sederhana.
+- [ ] Loading/empty/error state tabel record (state loading/error auth sudah
+      tersedia pada Stage 8).
 
 **Kriteria selesai:** alur register/login dan penelusuran record dapat dipakai
 end-to-end di browser.
