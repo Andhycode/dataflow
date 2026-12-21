@@ -13,15 +13,26 @@ response API yang cepat.
 
 ## Stack
 
-| Bagian    | Teknologi                              |
-|-----------|----------------------------------------|
-| Frontend  | React + TypeScript + Vite (npm)        |
-| Backend   | Go + Gin                               |
-| Database  | PostgreSQL                             |
-| Driver    | pgx                                    |
-| Auth      | JWT                                    |
-| Testing   | Go `testing` dan k6                    |
-| Runtime   | Native di Linux, **tanpa Docker**      |
+| Bagian    | Teknologi                                      |
+|-----------|------------------------------------------------|
+| Frontend  | React + TypeScript + Vite + Tailwind CSS (npm) |
+| Backend   | Go + Gin                                       |
+| Database  | PostgreSQL                                     |
+| Driver    | pgx                                            |
+| Auth      | JWT                                            |
+| Testing   | Go `testing` dan k6                            |
+| Runtime   | Native di Linux, **tanpa Docker**              |
+
+## Status Implementasi (dicek 2026-12-21)
+
+- **Backend Stage 1–5 selesai:** fondasi Go + Gin + pgx, migrasi PostgreSQL,
+  autentikasi JWT, generator 1,5 juta record, indeks, dan API
+  `GET /api/v1/records` dengan keyset pagination/search/filter/sort.
+- **Frontend Stage 6 selesai:** scaffold React + TypeScript + Vite +
+  Tailwind CSS di `frontend/`, routing dasar, layout, Axios API client,
+  TanStack Query untuk health check, serta proxy Vite `/api` dan `/healthz`.
+- **Belum dikerjakan:** halaman login/register dan tabel records di frontend,
+  benchmark k6, serta pengerasan/deployment produksi.
 
 ## Kondisi Environment (dicek 2026-12-19)
 
@@ -32,8 +43,10 @@ response API yang cepat.
 - Node v24.21.0, npm 12.2.1 (pnpm/yarn tidak tersedia)
 - PostgreSQL 16.16, cluster `16/main` online di `127.0.0.1:5432` (systemd)
 - `psql` tersedia; binary server (`postgres`, `pg_ctl`) tidak di PATH
-- `postgresql-contrib` + ekstensi `pg_trgm` tersedia (belum dibuat di DB)
-- Koneksi `psql` ke `127.0.0.1` meminta password; database/role dev belum ada
+- `postgresql-contrib` + ekstensi `pg_trgm` tersedia (dibuat oleh migrasi
+  `001_init.sql`)
+- Koneksi `psql` ke `127.0.0.1` meminta password; kredensial lokal hanya di env
+  (tidak di-commit)
 - Git 2.43.0
 - k6 **belum terpasang**
 
@@ -107,29 +120,37 @@ Catat perubahan environment penting di bagian ini bila relevan.
 - `docs/roadmap.md` — tahapan pengerjaan dan kriteria selesai.
 - Perbarui dokumentasi bila keputusan arsitektur berubah.
 
-## Rencana Struktur Repository
-
-Struktur berikut **belum dibuat** (baru direncanakan; sesuaikan saat
-implementasi dimulai):
+## Struktur Repository
 
 ```text
 dataflow/
 ├── AGENTS.md
+├── .gitignore
 ├── docs/
 │   ├── architecture.md
+│   ├── benchmark-before-index.md
+│   ├── benchmark-after-index.md
 │   ├── mvp-design.md
 │   └── roadmap.md
 ├── backend/          # Go + Gin + pgx
 │   ├── cmd/api/
+│   ├── cmd/migrate/
 │   ├── cmd/seed/     # generator 1,5 juta record (CopyFrom)
 │   ├── internal/
 │   └── migrations/   # 001_init.sql, 002_records_indexes.sql
-├── frontend/         # React + TS + Vite
-└── tests/
-    └── k6/
+└── frontend/         # React + TS + Vite + Tailwind CSS
+    └── src/
+        ├── components/
+        ├── hooks/
+        ├── layouts/
+        ├── pages/
+        ├── services/
+        ├── styles/
+        ├── types/
+        └── utils/
 ```
 
-## Perintah Umum (diisi saat implementasi dimulai)
+## Perintah Umum
 
 ```bash
 # Backend
@@ -138,10 +159,16 @@ cp .env.example .env && chmod 600 .env
 go run ./cmd/migrate
 go run ./cmd/api
 go test ./...
+go build ./...
 
 # Frontend
-cd frontend && npm install && npm run dev
-cd frontend && npm run build
+cd frontend
+npm ci
+npm run dev
+npm run typecheck
+npm run lint
+npm run build
+npm audit --audit-level=low
 
 # Database (contoh, sesuaikan nama db/user)
 psql -h 127.0.0.1 -U postgres -d dataflow

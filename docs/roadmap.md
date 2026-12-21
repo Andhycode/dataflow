@@ -6,54 +6,68 @@ dan mencapai target performa 1,5 juta record ≤ 3 detik.
 
 Rancangan teknis MVP dan database: `docs/mvp-design.md`.
 
-## Fase 0 — Fondasi & Persiapan (sedang berjalan)
+## Status Implementasi (2026-12-21)
+
+- **Backend Stage 1–5 selesai:** fondasi Go + Gin + pgx, migrasi PostgreSQL,
+  autentikasi JWT, generator 1,5 juta record, indeks, dan API
+  `GET /api/v1/records` dengan keyset pagination/search/filter/sort. Bukti
+  benchmark query ada di `docs/benchmark-before-index.md` dan
+  `docs/benchmark-after-index.md`.
+- **Frontend Stage 6 selesai:** scaffold React + TypeScript + Vite +
+  Tailwind CSS di `frontend/`, routing dasar, layout, Axios API client,
+  TanStack Query untuk health check, serta proxy Vite `/api` dan `/healthz` ke
+  backend Go.
+- **Belum dikerjakan:** halaman login/register dan tabel records di frontend,
+  validasi performa k6, serta pengerasan/deployment produksi.
+
+## Fase 0 — Fondasi & Persiapan (sebagian; k6 belum terpasang)
 - [x] Cek repository dan environment.
 - [x] `AGENTS.md`, `docs/architecture.md`, `docs/roadmap.md`.
 - [x] Perencanaan MVP, endpoint API, skema database, indeks, strategi
       generator 1,5 juta record, serta pagination/search/filter/sort
       (`docs/mvp-design.md`).
 - [x] Verifikasi ketersediaan `pg_trgm` (paket `postgresql-contrib` terpasang;
-      ekstensi belum dibuat di database).
+      ekstensi dibuat oleh migrasi `001_init.sql`).
 - [ ] Pasang `k6` (belum terpasang).
-- [ ] Siapkan database dan role PostgreSQL untuk development; kredensial
+- [x] Siapkan database dan role PostgreSQL untuk development; kredensial
       disimpan via environment variable (tidak di-commit).
-- [ ] Tambahkan `.gitignore` dan `.env.example` saat kode dimulai.
+- [x] Tambahkan `.gitignore` dan `.env.example` saat kode dimulai.
 
 **Kriteria selesai:** keputusan MVP tercatat di dokumen, tool testing lengkap,
 database dev siap dipakai.
 
 ## Fase 1 — Kerangka Backend & Database
-- [ ] Inisialisasi modul Go di `backend/` dengan Gin dan pgx.
-- [ ] Konfigurasi environment + koneksi `pgxpool` (pool dibatasi maksimal 5,
+- [x] Inisialisasi modul Go di `backend/` dengan Gin dan pgx.
+- [x] Konfigurasi environment + koneksi `pgxpool` (pool dibatasi maksimal 5,
       `MaxConns=5`, `MinConns=1`).
-- [ ] Migrasi SQL `001_init.sql`: ekstensi `pg_trgm`, tabel `users` dan
+- [x] Migrasi SQL `001_init.sql`: ekstensi `pg_trgm`, tabel `users` dan
       `records`, constraint (tanpa indeks sekunder `records`).
-- [ ] Migrasi SQL `002_records_indexes.sql`: unique `code`, 5 indeks btree
+- [x] Migrasi SQL `002_records_indexes.sql`: unique `code`, 5 indeks btree
       komposit, GIN trigram `name` (diterapkan setelah seed).
-- [ ] `GET /healthz`, middleware logging, dan test dasar `go test`.
+- [x] `GET /healthz`, middleware logging, dan test dasar `go test`.
 
 **Kriteria selesai:** server berjalan lokal, health check OK, koneksi DB
 terverifikasi, test dasar lolos.
 
 ## Fase 2 — Autentikasi JWT
-- [ ] `POST /api/v1/auth/register`: validasi email/password, hash bcrypt,
+- [x] `POST /api/v1/auth/register`: validasi email/password, hash bcrypt,
       normalisasi email lowercase.
-- [ ] `POST /api/v1/auth/login`: verifikasi kredensial, terbitkan JWT HS256
+- [x] `POST /api/v1/auth/login`: verifikasi kredensial, terbitkan JWT HS256
       (issuer, `sub`, `iat`, `exp` 1 jam; secret dari env).
-- [ ] Middleware JWT + `GET /api/v1/auth/me`.
-- [ ] Test autentikasi (register duplikat, login salah, token invalid/expired).
+- [x] Middleware JWT + `GET /api/v1/auth/me`.
+- [x] Test autentikasi (register duplikat, login salah, token invalid/expired).
 
 **Kriteria selesai:** endpoint terproteksi menolak tanpa token valid dan
 menerima dengan token yang benar; password tidak pernah tersimpan plaintext.
 
 ## Fase 3 — Generator 1,5 Juta Record
-- [ ] Command Go `backend/cmd/seed`: data dummy deterministik, batch 5.000
+- [x] Command Go `backend/cmd/seed`: data dummy deterministik, batch 5.000
       baris via `pgx.CopyFrom`, commit per batch, log progres tiap 100.000.
-- [ ] `--truncate` (`TRUNCATE records RESTART IDENTITY`) untuk mengulang bila
+- [x] `--truncate` (`TRUNCATE records RESTART IDENTITY`) untuk mengulang bila
       seeding terputus.
-- [ ] Terapkan `001_init.sql` → jalankan generator → terapkan
+- [x] Terapkan `001_init.sql` → jalankan generator → terapkan
       `002_records_indexes.sql` → `VACUUM (ANALYZE) records`.
-- [ ] Verifikasi `count(*) = 1.500.000`, ukuran tabel/indeks, dan waktu/RSS
+- [x] Verifikasi `count(*) = 1.500.000`, ukuran tabel/indeks, dan waktu/RSS
       proses seeding.
 
 **Kriteria selesai:** tabel `records` berisi tepat 1,5 juta baris dengan
@@ -61,24 +75,27 @@ seluruh indeks terbentuk, memakai RAM terbatas (bukan memuat semua baris di
 memori).
 
 ## Fase 4 — Query API Berperforma
-- [ ] `GET /api/v1/records` (Bearer): keyset/cursor pagination, `limit` 1–100,
+- [x] `GET /api/v1/records` (Bearer): keyset/cursor pagination, `limit` 1–100,
       tanpa `total`/`COUNT(*)` per request.
-- [ ] Search `q` (3–100 karakter, `name ILIKE ...` ter-escape) memakai GIN
+- [x] Search `q` (3–100 karakter, `name ILIKE ...` ter-escape) memakai GIN
       trigram.
-- [ ] Filter `category`/`status` dan sort `created_at`/`amount` (asc/desc)
+- [x] Filter `category`/`status` dan sort `created_at`/`amount` (asc/desc)
       dengan whitelist + fragmen SQL konstan dan argumen parameterized.
-- [ ] Validasi cursor (sort/order cocok, base64url, maks 512 byte) dan format
+- [x] Validasi cursor (sort/order cocok, base64url, maks 512 byte) dan format
       error JSON konsisten.
-- [ ] `EXPLAIN (ANALYZE, BUFFERS)` untuk query default, halaman dalam, filter,
+- [x] `EXPLAIN (ANALYZE, BUFFERS)` untuk query default, halaman dalam, filter,
       search, sort amount, dan kombinasi filter + sort amount.
-- [ ] Ukur waktu respons pada data 1,5 juta record.
+- [ ] Ukur waktu respons end-to-end endpoint pada data 1,5 juta record;
+      validasi beban via k6 dilakukan pada Fase 6.
 
 **Kriteria selesai:** query utama memakai indeks yang direncanakan dan respons
 endpoint list berada dalam anggaran menuju target ≤ 3 detik; kombinasi lambat
 teridentifikasi beserta rencana optimasinya.
 
-## Fase 5 — Frontend
-- [ ] Scaffold React + TypeScript + Vite di `frontend/` (proxy `/api` ke Go).
+## Fase 5 — Frontend (fondasi Stage 6 selesai)
+- [x] Scaffold React + TypeScript + Vite + Tailwind CSS di `frontend/`
+      (routing dasar, layout, API client Axios, TanStack Query health check,
+      proxy `/api` dan `/healthz` ke Go).
 - [ ] Halaman register/login, simpan token di `sessionStorage`, redirect ke
       halaman record; tangani 401.
 - [ ] Tabel record: search ter-debounce, filter kategori/status, sorting

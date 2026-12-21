@@ -1,8 +1,10 @@
 # Arsitektur DataFlow
 
-Status: **rencana MVP final, implementasi belum dimulai**. Detail keputusan
-MVP, skema database, indeks, endpoint, dan strategi generator ada di
-`docs/mvp-design.md`.
+Status: **backend Stage 1–5 dan fondasi frontend Stage 6 sudah
+diimplementasikan**. Halaman login/register dan tabel records frontend,
+validasi performa k6, serta pengerasan/deployment produksi belum selesai.
+Detail keputusan MVP, skema database, indeks, endpoint, dan strategi generator
+ada di `docs/mvp-design.md`.
 
 ## 1. Tujuan dan Batasan
 
@@ -46,26 +48,37 @@ MVP, skema database, indeks, endpoint, dan strategi generator ada di
   MVP).
 - Produksi: build frontend menjadi file statis `dist/` dan **disajikan
   langsung oleh backend Go** (same-origin, satu proses native, tanpa CORS).
-  Saat development, Vite dev server mem-proxy `/api` ke backend Go.
+  Saat development, Vite dev server mem-proxy `/api` dan `/healthz` ke backend
+  Go.
 
 ## 3. Komponen
 
-### Frontend (React + TypeScript + Vite)
-- Halaman login/register dan halaman tabel `records`.
-- Tabel memakai pencarian nama, filter kategori/status, sorting
+### Frontend (React + TypeScript + Vite + Tailwind CSS)
+- Fondasi Stage 6 sudah tersedia di `frontend/`: scaffold React + TS + Vite +
+  Tailwind CSS, routing dasar React Router, layout, halaman foundation dan
+  404, API client Axios, serta TanStack Query untuk health check `/healthz`.
+- Development: Vite mem-proxy `/api` dan `/healthz` ke backend Go. Target
+  proxy diatur lewat `DEV_PROXY_TARGET` (default `http://127.0.0.1:8080`).
+- `VITE_API_BASE_URL` opsional berisi **origin** backend (skema + host + port,
+  bukan path `/api/v1`); nilai kosong berarti same-origin.
+- Rencana fitur frontend lanjutan (belum dibuat): halaman login/register dan
+  halaman tabel `records`.
+- Tabel `records` akan memakai pencarian nama, filter kategori/status, sorting
   `created_at`/`amount`, dan pagination keyset server-side (tombol
   berikutnya/sebelumnya dengan stack cursor di memori). Virtualisasi baris
   ditunda sampai DOM terbukti berat.
-- Token JWT disimpan di `sessionStorage`. Risiko XSS dicatat; jangan merender
-  HTML dari input pengguna.
+- Token JWT akan disimpan di `sessionStorage`. Risiko XSS dicatat; jangan
+  merender HTML dari input pengguna.
 
 ### Backend (Go + Gin + pgx)
+- Backend Stage 1–5 sudah berjalan: entrypoint `cmd/api`, migrasi
+  `cmd/migrate`, generator `cmd/seed`, autentikasi JWT, dan API records.
 - Struktur ringan: `cmd/api` untuk entrypoint, `internal/` untuk handler,
   service, repository, middleware, config.
 - Satu proses API. Tanpa worker terpisah; generator data dijalankan sebagai
   command offline `cmd/seed`.
 - Middleware dasar: recovery, logging, autentikasi JWT. CORS tidak diperlukan
-  karena dev memakai proxy Vite dan produksi same-origin.
+  karena dev memakai proxy Vite (`/api`, `/healthz`) dan produksi same-origin.
 - Handler tipis: parsing/validasi input → service → repository → response JSON.
 - Menyajikan file statis frontend hasil build pada mode produksi.
 
@@ -146,12 +159,14 @@ melakukan pekerjaan yang tumbuh linear tanpa batas pada tiap request**.
 
 ## 7. Deployment Native (Rencana)
 
-- **Database:** service PostgreSQL sistem (sudah aktif). Database/role
-  development belum dibuat dan koneksi `psql` saat ini meminta password.
+- **Database:** PostgreSQL 16 dengan migrasi SQL `001_init.sql` dan
+  `002_records_indexes.sql`; kredensial lokal hanya lewat env dan tidak
+  di-commit.
 - **Backend:** build `go build`, jalankan sebagai service systemd atau proses
   manual; konfigurasi via env file dengan permission terbatas.
 - **Frontend:** `npm run build`, hasil `dist/` disajikan oleh backend Go
-  (same-origin). Dev memakai Vite dev server dengan proxy `/api`.
+  (same-origin). Dev memakai Vite dev server dengan proxy `/api` dan
+  `/healthz` ke backend Go.
 - **Tanpa Docker.** Tidak ada dependency container.
 
 ## 8. Keputusan MVP & Hal yang Ditunda

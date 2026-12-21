@@ -1,13 +1,14 @@
-# File environment lokal (jangan di-commit)
+# File environment lokal dan mode Vite (jangan di-commit; .env.example tetap boleh)
 .env
-backend/.env
+.env.*
+!.env.example
 
 # Build dan hasil test Go
 backend/bin/
 backend/coverage.out
 coverage.out
 
-# Dependency & build frontend (tahap berikutnya)
+# Dependency & build frontend
 node_modules/
 frontend/dist/
 
