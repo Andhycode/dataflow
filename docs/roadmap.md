@@ -50,15 +50,25 @@ Rancangan teknis MVP dan database: `docs/mvp-design.md`.
   JSON tetap terpisah; indeks komposit
   `records_category_status_amount_id_idx (category, status, amount DESC, id DESC)`
   ditambahkan via migration `003_records_category_status_amount_index.sql`
-  untuk mengatasi kombinasi filter `category` + `status` + `sort=amount` yang
+  untuk mengatasi kombinasi filter `category` + `status` + sort `amount` yang
   sebelumnya melebihi 3 detik. Terverifikasi via `EXPLAIN (ANALYZE, BUFFERS)`
   pada 1,5 juta record dan integration test (amount ASC/DESC, tie-breaker ID,
   paginasi tanpa duplikasi/kehilangan, category+amount, status+amount,
   category+status+amount, cursor konteks tidak cocok).
-- **Belum dikerjakan:** benchmark beban k6, serta pengerasan/deployment
-  produksi.
+- **Stage 11 selesai (Performance & Load Testing dengan k6):** k6 v2.4.0
+  dipasang (binary resmi, native tanpa Docker). Skrip reproduzibel di
+  `testing/k6/` (`dataflow-load.js`, `run.sh`) memakai skenario login dan
+  records dengan paginasi cursor + kombinasi filter/search/sort, pada 1 VU
+  (smoke), 5 VU (load), dan 10 VU (load lanjutan). Hasil akurat di
+  `docs/benchmark-load.md`: smoke dan load5 lulus semua threshold (records
+  p95 6,21 ms dan 18,75 ms; 0 error); load10 menunjukkan 5 error transient
+  dan login p95 2,06 s karena saturasi CPU 2 core (load average ~10, mem
+  available ~255 MiB) — endpoint list tetap p95 48,78 ms. 5 VU dipakai sebagai
+  beban valid pada mesin ini; 10 VU tidak dinyatakan lulus penuh. Tidak ada
+  perubahan backend/frontend/db/data user; kredensial tidak di-commit.
+- **Belum dikerjakan:** pengerasan/deployment produksi.
 
-## Fase 0 — Fondasi & Persiapan (sebagian; k6 belum terpasang)
+## Fase 0 — Fondasi & Persiapan (selesai)
 - [x] Cek repository dan environment.
 - [x] `AGENTS.md`, `docs/architecture.md`, `docs/roadmap.md`.
 - [x] Perencanaan MVP, endpoint API, skema database, indeks, strategi
@@ -66,7 +76,7 @@ Rancangan teknis MVP dan database: `docs/mvp-design.md`.
       (`docs/mvp-design.md`).
 - [x] Verifikasi ketersediaan `pg_trgm` (paket `postgresql-contrib` terpasang;
       ekstensi dibuat oleh migrasi `001_init.sql`).
-- [ ] Pasang `k6` (belum terpasang).
+- [x] Pasang `k6` (binary resmi v2.4.0, native tanpa Docker).
 - [x] Siapkan database dan role PostgreSQL untuk development; kredensial
       disimpan via environment variable (tidak di-commit).
 - [x] Tambahkan `.gitignore` dan `.env.example` saat kode dimulai.
@@ -167,18 +177,23 @@ teridentifikasi beserta rencana optimasinya.
 end-to-end di browser.
 
 ## Fase 6 — Validasi Performa (k6)
-- [ ] Pasang k6 (prasyarat dari Fase 0).
-- [ ] Skenario k6: load, stress, serta query list dengan filter, search, dan
-      halaman dalam pada 1,5 juta record.
-- [ ] Catat p95/p99 latency, throughput, error rate, dan pemakaian RAM/CPU;
-      jalankan tanpa aplikasi berat lain di mesin.
-- [ ] Optimasi berdasarkan bottleneck terukur (indeks tambahan, query plan,
-      pool, payload).
-- [ ] Simpan laporan hasil nyata di dokumentasi.
+- [x] Pasang k6 (binary resmi v2.4.0, native; prasyarat Fase 0).
+- [x] Skenario k6: login, records dengan paginasi cursor, filter/search/sort,
+      dan beban bertahap 1/5/10 VU pada 1,5 juta record
+      (`testing/k6/dataflow-load.js`, `run.sh`).
+- [x] Catat p95/p99 latency, throughput, error rate, dan pemakaian RAM/CPU;
+      jalankan tanpa aplikasi berat lain di mesin (dipantau; 10 VU menunjukkan
+      saturasi CPU 2 core).
+- [x] Optimasi berdasarkan bottleneck terukur: tidak ada perubahan kode/db
+      karena query list sudah p95 6–49 ms; login (bcrypt) menjadi bottleneck
+      CPU pada 10 VUs. Lihat `docs/benchmark-load.md`.
+- [x] Simpan laporan hasil nyata di dokumentasi (`docs/benchmark-load.md`).
 
 **Kriteria selesai:** endpoint list utama mencapai p95 < 3 detik pada dataset
 1,5 juta record di environment lokal, dengan error rate yang dapat diterima;
-hasil nyata terdokumentasi.
+hasil nyata terdokumentasi. (load5 dan smoke lulus; load10 memenuhi target
+latensi list tetapi tidak lulus penuh karena saturasi CPU mesin, bukan
+kegagalan endpoint list.)
 
 ## Fase 7 — Pengerasan & Penyelesaian
 - [ ] Review keamanan (validasi input, JWT, secret, error handling).

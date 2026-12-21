@@ -62,8 +62,17 @@ response API yang cepat.
   membedakan seluruh parameter; tidak memakai `OFFSET`, `COUNT(*)`, atau data
   dummy. `AppHomePage` dihapus dan navigasi utama menjadi Records;
   `FoundationPage` tetap di `/foundation` tanpa tautan navigasi.
-- **Belum dikerjakan:** benchmark beban k6, serta pengerasan/deployment
-  produksi.
+- **Stage 11 selesai (Performance & Load Testing k6):** k6 v2.4.0 dipasang
+  (binary resmi native, tanpa Docker). Skrip reproduzibel di `testing/k6/`
+  (`dataflow-load.js`, `run.sh`) memakai skenario login + records dengan
+  paginasi cursor dan kombinasi filter/search/sort pada 1/5/10 VU. Hasil
+  akurat di `docs/benchmark-load.md`: smoke dan load5 lulus threshold
+  (records p95 6,21 ms / 18,75 ms; 0 error); load10 memenuhi target latensi
+  list (p95 48,78 ms) tetapi ada 5 error transient dan login p95 2,06 s
+  karena saturasi CPU 2 core (load average ~10, mem available ~255 MiB), jadi
+  tidak dinyatakan lulus penuh; 5 VU dipakai sebagai beban valid. Tidak ada
+  perubahan backend/frontend/db/data user; kredensial tidak di-commit.
+- **Belum dikerjakan:** pengerasan/deployment produksi.
 
 ## Kondisi Environment (dicek 2026-12-19)
 
@@ -79,7 +88,7 @@ response API yang cepat.
 - Koneksi `psql` ke `127.0.0.1` meminta password; kredensial lokal hanya di env
   (tidak di-commit)
 - Git 2.43.0
-- k6 **belum terpasang**
+- k6 v2.4.0 (pasang via binary resmi Grafana ke `~/.local/bin`; tanpa Docker/sudo)
 
 Catat perubahan environment penting di bagian ini bila relevan.
 
@@ -219,7 +228,7 @@ npm audit --audit-level=low
 psql -h 127.0.0.1 -U postgres -d dataflow
 
 # k6 (setelah dipasang)
-k6 run tests/k6/<skenario>.js
+k6 run testing/k6/<skenario>.js
 ```
 
 ## Definisi Selesai (Definition of Done)
