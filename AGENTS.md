@@ -23,7 +23,7 @@ response API yang cepat.
 | Testing   | Go `testing` dan k6                            |
 | Runtime   | Native di Linux, **tanpa Docker**              |
 
-## Status Implementasi (dicek 2026-12-21)
+## Status Implementasi (dicek 2026-12-22)
 
 - **Backend Stage 1–5 selesai:** fondasi Go + Gin + pgx, migrasi PostgreSQL,
   autentikasi JWT, generator 1,5 juta record, indeks, dan API
@@ -91,6 +91,25 @@ response API yang cepat.
   error plus JSON 404 (bukan halaman kosong). Unit test static ditambahkan.
   Semua test Go (termasuk -race), vet, build, dan
   frontend typecheck/lint/build lolos.
+- **Stage 14 selesai (RBAC & Manajemen Pengguna):** migration
+  `004_users_rbac.sql` menambahkan `users.role` (`admin`/`operator`/`viewer`,
+  default `viewer`, CHECK constraint) tanpa mengubah migrasi lama. Middleware
+  JWT memuat user dan role terbaru dari database pada tiap request (token tetap
+  hanya membawa `sub`), sehingga perubahan role langsung berlaku. Endpoint
+  `GET /api/v1/users` (keyset cursor, limit 1–100) dan
+  `PATCH /api/v1/users/:id/role` hanya untuk admin dengan respons JSON aman
+  tanpa `password_hash`; admin terakhir tidak dapat diturunkan (transaksi +
+  advisory lock). Registrasi publik selalu `viewer`; bootstrap admin aman lewat
+  `BOOTSTRAP_ADMIN_EMAIL` hanya mempromosikan akun terdaftar saat API start
+  bila belum ada admin (tanpa akun atau password default; email belum terdaftar
+  = no-op). `/me` tidak terkena rate limiter login/register; respons
+  `/api/v1/auth/*` dan `/api/v1/users*` memakai `Cache-Control: no-store`.
+  Frontend menambahkan halaman `/users` khusus admin, navigasi role-aware, badge
+  role di panel akun, `RoleRoute`, dialog konfirmasi saat admin menurunkan role
+  sendiri, serta refetch `/me` saat window focus/reconnect dan hanya menghapus
+  sesi pada 401; semua role tetap dapat membaca `/api/v1/records`. Test
+  unit/middleware/integration (termasuk konkurensi admin terakhir) backend dan
+  `npm run typecheck`/`lint`/`build` frontend lolos.
 - **Belum dikerjakan:** deployment produksi (systemd/manual).
 
 ## Kondisi Environment (dicek 2026-12-19)
@@ -149,6 +168,12 @@ Catat perubahan environment penting di bagian ini bila relevan.
   secret JWT, atau kredensial database.**
 - JWT: secret dari env, masa berlaku pendek, validasi algoritma secara
   eksplisit. Password user wajib di-hash (bcrypt/argon2).
+- Otorisasi RBAC wajib memakai role terbaru dari database pada tiap request
+  terautentikasi (jangan percaya role di token). Endpoint manajemen user hanya
+  admin; cegah admin terakhir diturunkan/dihapus. Bootstrap admin hanya lewat
+  `BOOTSTRAP_ADMIN_EMAIL` untuk akun yang sudah terdaftar (registrasi publik
+  selalu `viewer`), tanpa akun/password default; kosongkan env setelah admin
+  pertama terverifikasi.
 - Connection pool PostgreSQL harus dibatasi (jangan default tak terbatas)
   karena RAM terbatas.
 - Error API memakai format JSON yang konsisten; jangan bocorkan detail
@@ -172,6 +197,9 @@ Catat perubahan environment penting di bagian ini bila relevan.
 - Token JWT hanya disimpan di `sessionStorage` (`dataflow-auth-token`); jangan
   menyimpan password/secret. Semua request lewat `apiClient` (Axios) dan
   tangani 401 secara terpusat melalui `AuthProvider`/`notifySessionExpired`.
+- Navigasi dan route harus role-aware: menu/route manajemen pengguna hanya
+  untuk `admin`; jangan mengandalkan hiding UI sebagai pengaman (backend tetap
+  sumber otorisasi).
 
 ## Testing dan Performa
 
@@ -210,23 +238,24 @@ dataflow/
 │   ├── cmd/migrate/
 │   ├── cmd/seed/     # generator 1,5 juta record (CopyFrom)
 │   ├── internal/
-│   └── migrations/   # 001_init.sql, 002_records_indexes.sql, 003_records_category_status_amount_index.sql
+│   └── migrations/   # 001_init.sql, 002_records_indexes.sql, 003_records_category_status_amount_index.sql, 004_users_rbac.sql
 └── frontend/         # React + TS + Vite + Tailwind CSS
     ├── index.html    # pre-paint theme init
     └── src/
         ├── components/
         │   ├── layout/   # AppNavigation, Brand
         │   ├── records/  # RecordsFilterPanel, RecordsTable, RecordsPagination
-        │   ├── routing/  # RouteGuards (ProtectedRoute, PublicOnlyRoute, HomeRedirect)
+        │   ├── users/    # UsersTable, UsersPagination
+        │   ├── routing/  # RouteGuards (ProtectedRoute, PublicOnlyRoute, RoleRoute, HomeRedirect)
         │   └── ui/       # Button, Input, Select, Card, Badge, PageHeader, FormAlert
         ├── context/      # AuthProvider, authContext (useAuth)
-        ├── hooks/        # useHealthCheck, useRecords, useTheme
+        ├── hooks/        # useHealthCheck, useRecords, useUsers, useTheme
         ├── layouts/      # AuthLayout, RootLayout (shell area terproteksi)
-        ├── pages/        # LoginPage, RegisterPage, RecordsPage, FoundationPage, NotFoundPage
-        ├── services/     # api (Axios), auth, authSession, health, records
+        ├── pages/        # LoginPage, RegisterPage, RecordsPage, UsersPage, FoundationPage, NotFoundPage
+        ├── services/     # api (Axios), auth, authSession, health, records, users
         ├── styles/       # index.css: token & tema Tailwind v4
         ├── types/        # tipe kontrak API
-        └── utils/        # apiError, authValidation, cn, queryClient, records
+        └── utils/        # apiError, authValidation, cn, queryClient, records, roles
 ```
 
 ## Perintah Umum

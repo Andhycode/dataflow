@@ -3,6 +3,7 @@ import {
   HomeRedirect,
   ProtectedRoute,
   PublicOnlyRoute,
+  RoleRoute,
 } from './components/routing/RouteGuards';
 import { AuthLayout } from './layouts/AuthLayout';
 import { RootLayout } from './layouts/RootLayout';
@@ -11,6 +12,7 @@ import { LoginPage } from './pages/LoginPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { RecordsPage } from './pages/RecordsPage';
 import { RegisterPage } from './pages/RegisterPage';
+import { UsersPage } from './pages/UsersPage';
 
 export const router = createBrowserRouter([
   {
@@ -36,6 +38,14 @@ export const router = createBrowserRouter([
         element: <RootLayout />,
         children: [
           { path: '/app', element: <RecordsPage /> },
+          {
+            path: '/users',
+            element: (
+              <RoleRoute allowedRoles={['admin']}>
+                <UsersPage />
+              </RoleRoute>
+            ),
+          },
           { path: '/foundation', element: <FoundationPage /> },
         ],
       },

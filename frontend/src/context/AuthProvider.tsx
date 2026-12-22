@@ -4,26 +4,11 @@ import { getCurrentUser, loginAccount, registerAccount } from '../services/auth'
 import {
   clearAuthToken,
   getAuthToken,
-  notifySessionExpired,
   storeAuthToken,
   subscribeToUnauthorized,
 } from '../services/authSession';
 import type { AuthUser, LoginPayload, RegisterPayload } from '../types/api';
-import { ApiClientError } from '../utils/apiError';
-import { AuthContext, type AuthContextValue, type AuthStatus } from './authContext';
-
-const ME_QUERY_KEY = ['auth', 'me'] as const;
-
-async function fetchSessionUser(): Promise<AuthUser> {
-  try {
-    return await getCurrentUser();
-  } catch (error) {
-    if (!(error instanceof ApiClientError && error.status === 401)) {
-      notifySessionExpired();
-    }
-    throw error;
-  }
-}
+import { AuthContext, AUTH_ME_QUERY_KEY, type AuthContextValue, type AuthStatus } from './authContext';
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
@@ -39,25 +24,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (token === null) {
-      queryClient.removeQueries({ queryKey: ME_QUERY_KEY });
+      queryClient.removeQueries({ queryKey: AUTH_ME_QUERY_KEY });
     }
   }, [queryClient, token]);
 
+  // Respons 401 sudah ditangani terpusat oleh apiClient (notifySessionExpired);
+  // error lain (429/500/jaringan) tidak boleh menghapus token/sesi.
   const meQuery = useQuery({
-    queryKey: ME_QUERY_KEY,
-    queryFn: fetchSessionUser,
+    queryKey: AUTH_ME_QUERY_KEY,
+    queryFn: getCurrentUser,
     enabled: Boolean(token),
     retry: false,
     staleTime: Infinity,
+    refetchOnWindowFocus: 'always',
+    refetchOnReconnect: 'always',
   });
 
   const login = useCallback(
     async (credentials: LoginPayload) => {
       const result = await loginAccount(credentials);
       storeAuthToken(result.token);
-      queryClient.setQueryData<AuthUser>(ME_QUERY_KEY, {
+      queryClient.setQueryData<AuthUser>(AUTH_ME_QUERY_KEY, {
         id: result.user.id,
         email: result.user.email,
+        role: result.user.role,
       });
       setToken(result.token);
     },
@@ -76,10 +66,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   let status: AuthStatus;
   if (!token) {
     status = 'unauthenticated';
+  } else if (meQuery.data) {
+    // Data terakhir tetap dipakai bila refetch background gagal sementara;
+    // sesi hanya diakhiri oleh respons 401.
+    status = 'authenticated';
   } else if (meQuery.isPending) {
     status = 'checking';
-  } else if (meQuery.isSuccess) {
-    status = 'authenticated';
   } else {
     status = 'unauthenticated';
   }

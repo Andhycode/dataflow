@@ -37,6 +37,10 @@ Isi `.env` dengan:
 - `APP_ENV=development` (default) atau `APP_ENV=production` untuk menyajikan
   `frontend/dist` oleh backend
 - `HTTP_ADDR=:8080`
+- `BOOTSTRAP_ADMIN_EMAIL` (opsional) — email akun yang **sudah terdaftar** dan
+  dipromosikan menjadi admin pertama saat API start hanya bila belum ada admin;
+  tanpa akun atau password default. Registrasi publik selalu `viewer`.
+  Kosongkan setelah bootstrap selesai lalu restart kembali.
 
 `SEED_DATABASE_URL` dipakai hanya oleh `cmd/seed`; karena command seed tidak
 memuat `.env`, export/set nilai ini di shell saat menjalankan seed. Tidak ada
@@ -49,10 +53,12 @@ permission `600` dan secret manager bila diperlukan.
 
 ### Migration dan Database
 Jalankan migrasi SQL pada database yang kosong/baru. Runner menerapkan
-`001_init.sql`, `002_records_indexes.sql`, lalu
-`003_records_category_status_amount_index.sql` secara berurutan; setiap migrasi
-dijalankan dalam transaksi dan file tercatat di `schema_migrations`, sehingga
-run ulang tidak menerapkan ulang migrasi yang sudah ada.
+`001_init.sql`, `002_records_indexes.sql`,
+`003_records_category_status_amount_index.sql`, lalu `004_users_rbac.sql`
+secara berurutan; setiap migrasi dijalankan dalam transaksi dan file tercatat
+di `schema_migrations`, sehingga run ulang tidak menerapkan ulang migrasi yang
+sudah ada. Pada database yang sudah berisi user, migrasi `004` menambahkan role
+default `viewer` untuk semua user lama.
 
 ```bash
 cd backend
@@ -182,6 +188,36 @@ satu jendela menit sebelum mencoba lagi.
    `next_cursor`. Tidak ada OFFSET/COUNT, nomor halaman, atau total count
 4. Ubah filter atau search/sort/order — pagination otomatis reset ke halaman pertama
 
+### G. RBAC & Manajemen Pengguna (Admin)
+1. Menyiapkan admin pertama tanpa akun default:
+   - Pastikan `BOOTSTRAP_ADMIN_EMAIL` di `.env` masih kosong, lalu daftar akun
+     lewat `/register` (role awal selalu `viewer`).
+   - Isi `BOOTSTRAP_ADMIN_EMAIL` dengan email akun yang sudah terdaftar
+     tersebut, lalu restart backend.
+   - Saat start, akun terdaftar itu dipromosikan menjadi `admin` hanya bila
+     belum ada admin lain. Jika email belum terdaftar, bootstrap tidak membuat
+     akun dan tidak mengubah role siapa pun.
+   - Verifikasi role `Admin`, lalu kosongkan `BOOTSTRAP_ADMIN_EMAIL` dan
+     restart backend kembali.
+2. Login sebagai admin — panel akun menampilkan badge `Admin`, dan navigasi
+   menampilkan menu **Manajemen Pengguna** (`/users`). Role dibaca ulang dari
+   database saat halaman difokuskan/dimuat ulang sehingga perubahan role dari
+   admin lain langsung tercermin di navigasi dan `RoleRoute`.
+3. Di `/users`, lihat daftar user dengan pagination cursor, lalu ubah role
+   seorang user (mis. `viewer` → `operator`) dan klik **Simpan**. Perubahan
+   langsung berlaku pada token user tersebut karena role dibaca ulang dari
+   database per request. Jika admin mengubah role akunnya sendiri menjadi
+   non-admin, dialog konfirmasi menjelaskan bahwa akses Admin akan dicabut
+   segera setelah perubahan disimpan.
+4. Logout dan login sebagai `operator`/`viewer`: menu Manajemen Pengguna tidak
+   tampil; akses langsung `/users` dialihkan ke `/app`; request
+   `GET /api/v1/users` atau `PATCH /api/v1/users/:id/role` dengan token
+   non-admin ditolak `403 FORBIDDEN`.
+5. Coba turunkan admin terakhir menjadi `viewer` — API menolak dengan
+   `409 LAST_ADMIN` dan UI menampilkan pesan error; akun tetap admin.
+6. Semua role (`admin`, `operator`, `viewer`) tetap dapat membuka `/app` dan
+   membaca records.
+
 ## 3. Endpoint Utama
 
 | Endpoint | Method | Deskripsi | Auth |
@@ -189,8 +225,10 @@ satu jendela menit sebelum mencoba lagi.
 | `/healthz` | GET | Health check (database) | Tidak |
 | `/api/v1/auth/register` | POST | Daftar akun baru | Tidak |
 | `/api/v1/auth/login` | POST | Masuk, terima JWT | Tidak |
-| `/api/v1/auth/me` | GET | Profil sesi saat ini | Bearer token |
-| `/api/v1/records` | GET | Daftar record (pagination cursor) | Bearer token |
+| `/api/v1/auth/me` | GET | Profil sesi saat ini (termasuk role) | Bearer token |
+| `/api/v1/records` | GET | Daftar record (pagination cursor) | Bearer token (semua role) |
+| `/api/v1/users` | GET | Daftar user (cursor pagination, limit 1–100) | Bearer token admin |
+| `/api/v1/users/:id/role` | PATCH | Ubah role user (`admin`/`operator`/`viewer`) | Bearer token admin |
 
 Parameter `/api/v1/records`:
 - `limit` (1–100, default 20)
@@ -274,15 +312,22 @@ average/menurun drastis. 5 VU adalah beban valid pada lingkungan ini.
 | `/` 404 JSON di development | Static memang hanya production | Gunakan Vite dev server, atau jalankan production dengan dist lengkap |
 | Seed gagal "SEED_DATABASE_URL wajib" | Seed tidak memakai fallback `DATABASE_URL` | Set/export `SEED_DATABASE_URL` untuk command seed |
 | Seed menambah record duplikat | Default tidak truncate | Jangan re-run di benchmark; gunakan DB fresh atau `--truncate --confirm-truncate` pada DB disposable |
-| Migration gagal `gin_trgm_ops` | `001_init.sql`/`pg_trgm` belum terpasang atau DB tidak bersih | Jalankan migrasi dari 001 pada DB baru; 003 bergantung 002 |
+| Migration gagal `gin_trgm_ops` | `001_init.sql`/`pg_trgm` belum terpasang atau DB tidak bersih | Jalankan migrasi dari 001 pada DB baru; 003 bergantung 002, 004 bergantung 001 |
 | Frontend tidak muncul (produksi) | `frontend/dist` tidak ada | Jalankan `npm run build` di `frontend/`, lalu periksa log dan jalankan ulang backend |
-| Rate limit 429 | Terlalu banyak request login | Tunggu hingga jendela 1 menit habis |
+| Rate limit 429 | Terlalu banyak request login/register dari IP yang sama | Tunggu hingga jendela 1 menit habis; `GET /api/v1/auth/me` tidak terkena limiter ini |
+| 403 FORBIDDEN di `/users` atau endpoint users | Role akun bukan admin | Login sebagai admin atau promosikan lewat admin lain; role dari DB dicek ulang tiap request |
+| 409 LAST_ADMIN saat ubah role | Mencoba menurunkan admin terakhir | Buat/promosikan admin lain lebih dulu |
+| Tidak ada admin setelah migrasi 004 | User lama otomatis `viewer` | Daftar akun (role `viewer`), set `BOOTSTRAP_ADMIN_EMAIL` ke email terdaftar itu, restart backend, verifikasi admin, lalu kosongkan env dan restart lagi |
 
 ## 7. Catatan Keamanan
 
 - Token JWT disimpan di `sessionStorage` (tidak di `localStorage`)
 - Password tidak pernah disimpan di storage browser
-- Rate limiting: 10 request per menit per IP pada login/register
+- RBAC: role `admin`/`operator`/`viewer` dibaca dari database pada tiap
+  request; endpoint manajemen user hanya admin; admin terakhir tidak dapat
+  diturunkan; bootstrap admin tanpa akun/password default
+- Rate limiting: 10 request per menit per IP pada login/register (`/me` tidak dibatasi)
+- `Cache-Control: no-store` pada `/api/v1/auth/*` dan `/api/v1/users*`
 - Security headers: CSP, X-Frame-Options DENY, X-Content-Type-Options, Referrer-Policy
 - Body size limit: 1 MiB pada semua endpoint
 - Static frontend hanya aktif di production dengan `dist/index.html` dan

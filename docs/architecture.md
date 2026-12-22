@@ -1,9 +1,9 @@
 # Arsitektur DataFlow
 
-Status: **backend Stage 1–5 serta frontend Stage 6–9 sudah diimplementasikan**.
-Validasi performa k6 serta pengerasan/deployment produksi belum selesai.
-Detail keputusan MVP, skema database, indeks, endpoint, dan strategi generator
-ada di `docs/mvp-design.md`.
+Status: **backend Stage 1–5, frontend Stage 6–9, pengerasan Stage 11–13, dan
+RBAC Stage 14 sudah diimplementasikan**. Deployment produksi native masih
+tersisa. Detail keputusan MVP, skema database, indeks, endpoint, dan RBAC ada
+di `docs/mvp-design.md`.
 
 ## 1. Tujuan dan Batasan
 
@@ -64,6 +64,10 @@ ada di `docs/mvp-design.md`.
 - Stage 9 mengganti halaman `/app` menjadi halaman **Records** yang
   terintegrasi `GET /api/v1/records` lewat `apiClient` dan TanStack Query
   (lihat bagian Records UI & Integrasi Data).
+- Stage 14 menambahkan RBAC: role pengguna (`admin`, `operator`, `viewer`),
+  navigasi/route role-aware, badge role di panel akun, dan halaman
+  **Manajemen Pengguna** `/users` khusus admin (lihat bagian RBAC & Manajemen
+  Pengguna).
 - Development: Vite mem-proxy `/api` dan `/healthz` ke backend Go. Target
   proxy diatur lewat `DEV_PROXY_TARGET` (default `http://127.0.0.1:8080`).
 - `VITE_API_BASE_URL` opsional berisi **origin** backend (skema + host + port,
@@ -200,9 +204,9 @@ mengembalikan fokus ke tombol menu. Elemen lebar seperti grid/kartu memakai
 
 | Aksi | Request | Respons sukses | Error relevan |
 |---|---|---|---|
-| Register | `POST /api/v1/auth/register` `{ email, password }` | `201 { data: { id, email, created_at } }` | `400 VALIDATION_ERROR`, `409 EMAIL_TAKEN` |
-| Login | `POST /api/v1/auth/login` `{ email, password }` | `200 { data: { token, token_type: "Bearer", expires_at, user: { id, email } } }` | `400 VALIDATION_ERROR`, `401 INVALID_CREDENTIALS` |
-| Profil sesi | `GET /api/v1/auth/me` + `Authorization: Bearer <token>` | `200 { data: { id, email, created_at } }` | `401 UNAUTHORIZED` |
+| Register | `POST /api/v1/auth/register` `{ email, password }` | `201 { data: { id, email, role, created_at } }` | `400 VALIDATION_ERROR`, `409 EMAIL_TAKEN` |
+| Login | `POST /api/v1/auth/login` `{ email, password }` | `200 { data: { token, token_type: "Bearer", expires_at, user: { id, email, role } } }` | `400 VALIDATION_ERROR`, `401 INVALID_CREDENTIALS` |
+| Profil sesi | `GET /api/v1/auth/me` + `Authorization: Bearer <token>` | `200 { data: { id, email, role, created_at } }` | `401 UNAUTHORIZED` |
 
 - `services/auth.ts` memakai `apiClient` yang sama; tidak ada HTTP client
   kedua. `services/api.ts` memasang header `Authorization: Bearer <token>` dari
@@ -227,14 +231,18 @@ mengembalikan fokus ke tombol menu. Elemen lebar seperti grid/kartu memakai
     dialihkan ke `/app`.
   - `/app` dan `/foundation` → `ProtectedRoute`; pengguna belum login
     dialihkan ke `/login`.
+  - `/users` → `RoleRoute allowedRoles={['admin']}` di dalam
+    `ProtectedRoute`; non-admin dialihkan ke `/app` (otorisasi tetap
+    ditegakkan backend).
   - Selama status `checking`, ditampilkan state "Memeriksa sesi..." sehingga
     tidak terjadi flicker atau infinite redirect.
 - `layouts/AuthLayout.tsx` dipakai halaman login/register dan 404 (header brand
   + theme toggle, card terpusat `max-w-md`). `layouts/RootLayout.tsx` adalah
   shell area terproteksi: sidebar desktop, menu mobile/tablet yang tetap
-  mendukung Escape/resize, panel akun berisi email dan tombol Keluar.
-  `AppNavigation` hanya menampilkan tautan **Ringkasan**; galeri komponen tidak
-  muncul di navigasi utama.
+  mendukung Escape/resize, panel akun berisi email, badge role, dan tombol
+  Keluar. `AppNavigation` menampilkan tautan **Records** untuk semua role dan
+  **Manajemen Pengguna** hanya untuk admin; galeri komponen tidak muncul di
+  navigasi utama.
 - `pages/LoginPage.tsx` dan `pages/RegisterPage.tsx` memakai `Card`, `Input`,
   `Button`, dan `FormAlert`. Validasi klien mencakup email (trim, lowercase,
   maks 254) dan password register 8–72 byte serta konfirmasi password; error
@@ -291,18 +299,82 @@ mengembalikan fokus ke tombol menu. Elemen lebar seperti grid/kartu memakai
   (`refetch`, tanpa retry otomatis).
 - `components/ui/Select.tsx`: komponen select design-system dengan label,
   hint/error, `aria-describedby`, dan focus ring yang sama dengan `Input`.
-- `router.tsx`: `/app` memakai `RecordsPage`; `AppNavigation` hanya menautkan
-  **Records**; `FoundationPage` tetap di `/foundation` tanpa tautan navigasi.
+- `router.tsx`: `/app` memakai `RecordsPage`; `AppNavigation` menautkan
+  **Records** dan (khusus admin) **Manajemen Pengguna**; `FoundationPage` tetap
+  di `/foundation` tanpa tautan navigasi.
+
+#### RBAC & Manajemen Pengguna (Stage 14)
+
+**Role dan matriks akses**
+
+| Role | Records (`GET /api/v1/records`) | Manajemen pengguna (`/api/v1/users*`) |
+|------|----------------------------------|----------------------------------------|
+| `admin` | Boleh | Boleh (list + ubah role) |
+| `operator` | Boleh | Ditolak `403 FORBIDDEN` |
+| `viewer` | Boleh | Ditolak `403 FORBIDDEN` |
+
+- Role disimpan di kolom `users.role` (migration `004_users_rbac.sql`) dengan
+  CHECK `admin`/`operator`/`viewer`; user lama otomatis `viewer`.
+- JWT tetap hanya membawa `sub` (user id). Middleware `requireAuth` memuat user
+  dan role terbaru dari database pada setiap request terautentikasi, lalu
+  `requireRole` memeriksa whitelist role. Promosi/demosi karena itu langsung
+  berlaku tanpa menunggu token kedaluwarsa.
+- Semua role terautentikasi boleh membaca records; belum ada endpoint tulis
+  records sehingga `operator` dan `viewer` belum dibedakan pada data.
+
+**Kontrak endpoint admin-only**
+
+| Aksi | Request | Respons sukses | Error relevan |
+|---|---|---|---|
+| Daftar user | `GET /api/v1/users?limit=20&cursor=...` | `200 { data: [{ id, email, role, created_at }], page: { limit, has_more, next_cursor } }` | `400 VALIDATION_ERROR`, `401 UNAUTHORIZED`, `403 FORBIDDEN` |
+| Ubah role | `PATCH /api/v1/users/:id/role` `{ "role": "operator" }` | `200 { data: { id, email, role, created_at } }` | `400 VALIDATION_ERROR`, `401 UNAUTHORIZED`, `403 FORBIDDEN`, `404 USER_NOT_FOUND`, `409 LAST_ADMIN` |
+
+- `limit` user 1–100 (default 20), cursor keyset opaque base64url maksimum 128
+  byte; tidak memakai `OFFSET`/`COUNT(*)` per request. Respons tidak pernah
+  memuat `password_hash`.
+- Ubah role dan pengecekan admin terakhir dijalankan dalam satu transaksi
+  dengan `pg_advisory_xact_lock`, sehingga dua admin tidak dapat saling
+  menurunkan secara bersamaan hingga admin tersisa nol.
+- Bootstrap admin aman melalui `BOOTSTRAP_ADMIN_EMAIL` (opsional, tanpa akun
+  atau password default): seluruh registrasi publik selalu `viewer`, termasuk
+  saat email sama dengan `BOOTSTRAP_ADMIN_EMAIL` (pengetahuan email bukan bukti
+  kepemilikan). Saat start API, `EnsureBootstrapAdmin` mempromosikan akun
+  terdaftar dengan email tersebut menjadi admin hanya bila belum ada admin dan
+  email sudah terdaftar; bila email belum terdaftar, bootstrap no-op dan tidak
+  membuat akun. `cmd/api` mencatat log saat bootstrap diterapkan.
+
+**Frontend**
+
+- `types/api.ts` menambahkan `UserRole`, role pada `AuthUser`/login, serta tipe
+  respons daftar/ubah user. `services/users.ts` memakai `apiClient` yang sama;
+  `hooks/useUsers.ts` memakai query key `['users', limit, cursor]` dan mutation
+  yang memperbarui cache `['auth', 'me']` bila user saat ini diubah lalu
+  menginvalidasi daftar user.
+- `pages/UsersPage.tsx` menampilkan tabel Email (penanda "Anda"), Peran saat
+  ini, Terdaftar, dan kontrol ubah role + tombol Simpan per baris; memakai
+  stack cursor di memori untuk Sebelumnya/Berikutnya, skeleton, empty state,
+  error + retry, feedback sukses/error, serta komponen `Select` yang mendapat
+  opsi `hideLabel` untuk label aksesibel `sr-only`.
+- Setelah admin menurunkan role dirinya sendiri, cache auth diperbarui dan
+  `RoleRoute`/navigasi langsung menyembunyikan halaman admin; backend juga
+  sudah menolak request berikutnya. `AppNavigation` dan panel akun membaca role
+  dari `useAuth()`.
 
 ### Backend (Go + Gin + pgx)
 - Backend Stage 1–5 sudah berjalan: entrypoint `cmd/api`, migrasi
   `cmd/migrate`, generator `cmd/seed`, autentikasi JWT, dan API records.
+- Stage 14 menambahkan layanan role/otorisasi: `internal/auth/role.go`
+  (whitelist role + `ErrInvalidRole`/`ErrLastAdmin`),
+  `internal/httpapi/users.go` (handler list/ubah role + validasi cursor user),
+  dan middleware `requireRole` di `internal/httpapi/middleware.go`.
 - Struktur ringan: `cmd/api` untuk entrypoint, `internal/` untuk handler,
   service, repository, middleware, config.
 - Satu proses API. Tanpa worker terpisah; generator data dijalankan sebagai
   command offline `cmd/seed`.
-- Middleware dasar: recovery, logging, autentikasi JWT. CORS tidak diperlukan
-  karena dev memakai proxy Vite (`/api`, `/healthz`) dan produksi same-origin.
+- Middleware dasar: recovery, logging, autentikasi JWT yang memuat user/role
+  dari DB, otorisasi role, rate limiting auth, security headers, dan body
+  limit. CORS tidak diperlukan karena dev memakai proxy Vite (`/api`,
+  `/healthz`) dan produksi same-origin.
 - Handler tipis: parsing/validasi input → service → repository → response JSON.
 - Menyajikan file statis frontend hasil build pada mode produksi.
 
@@ -310,7 +382,9 @@ mengembalikan fokus ke tombol menu. Elemen lebar seperti grid/kartu memakai
 - Akses memakai `pgxpool` dengan `MaxConns=5` (dibatasi maksimal 5),
   `MinConns=1` agar RAM tetap aman.
 - Skema MVP (DDL lengkap di `docs/mvp-design.md`):
-  - `users`: `id`, `email` (unik, lowercase), `password_hash`, `created_at`.
+  - `users`: `id`, `email` (unik, lowercase), `password_hash`, `role`
+    (`admin`/`operator`/`viewer`, default `viewer`, CHECK valid),
+    `created_at`.
   - `records`: `id`, `code` (unik), `name`, `category`, `status`,
     `amount NUMERIC(14,2)`, `created_at` — kolom tetap, bukan JSONB.
   - Tidak ada `datasets` dan tidak ada FK di MVP; `records` adalah dataset
@@ -320,6 +394,8 @@ mengembalikan fokus ke tombol menu. Elemen lebar seperti grid/kartu memakai
   - `002_records_indexes.sql`: indeks `records` dibuat setelah bulk load.
   - `003_records_category_status_amount_index.sql`: indeks tambahan untuk
     filter `category` + `status` + sort `amount` (Stage 9.1).
+  - `004_users_rbac.sql`: kolom `users.role` + constraint
+    `users_role_valid` (Stage 14).
 - Indeks `records`: PK `id`, unique `code`, 7 btree komposit
   (`(created_at,id)`, `(amount,id)`, `(category,created_at,id)`,
   `(status,created_at,id)`, `(category,status,created_at,id)`,
@@ -335,8 +411,9 @@ Contoh: mengambil daftar record dengan pencarian, filter, dan sort.
 1. Frontend mengirim
    `GET /api/v1/records?limit=20&cursor=...&q=...&category=...&status=...&sort=created_at&order=desc`
    dengan header `Authorization: Bearer <token>`.
-2. Middleware JWT memvalidasi token (HS256, issuer, `exp`) dan menyimpan
-   identitas user di context.
+2. Middleware JWT memvalidasi token (HS256, issuer, `exp`), memuat user dan
+   role terbaru dari database berdasarkan `sub`, lalu menyimpan keduanya di
+   context; `requireRole` memeriksa role sebelum handler dijalankan.
 3. Handler memvalidasi parameter: `limit` 1–100, `q` 3–100 karakter, whitelist
    `category`/`status`/`sort`/`order`, serta cursor (base64url, maks 512 byte,
    cocok dengan sort/order).
@@ -386,14 +463,30 @@ melakukan pekerjaan yang tumbuh linear tanpa batas pada tiap request**.
 - Tidak ada secret di repository; sediakan `.env.example` tanpa nilai asli.
 - Error internal tidak dibocorkan ke response; login gagal memakai pesan
   generik.
-- Semua endpoint `/api/v1/records` dan `/api/v1/auth/me` wajib Bearer token.
-  Tidak ada otorisasi per-kepemilikan karena `records` bersama di MVP.
+- Semua endpoint `/api/v1/records`, `/api/v1/auth/me`, dan `/api/v1/users*`
+  wajib Bearer token. `/api/v1/records` dapat diakses semua role
+  terautentikasi (`admin`/`operator`/`viewer`); `/api/v1/users` dan
+  `PATCH /api/v1/users/:id/role` hanya `admin` (`403 FORBIDDEN` untuk role
+  lain, `401 UNAUTHORIZED` untuk token tidak valid/tanpa token).
+- Otorisasi RBAC memakai role dari database yang dimuat ulang pada setiap
+  request, bukan klaim role di JWT; token tetap hanya membawa `sub`. Demosi
+  langsung berlaku pada request berikutnya.
+- Admin terakhir tidak dapat diturunkan (`409 LAST_ADMIN`) melalui transaksi
+  dengan advisory lock; bootstrap admin hanya lewat `BOOTSTRAP_ADMIN_EMAIL`
+  saat start dan tidak pernah membuat akun/password default. Registrasi publik
+  selalu `viewer`; promosi hanya untuk akun yang sudah terdaftar. Respons user
+  tidak memuat `password_hash`.
+- Tidak ada otorisasi per-kepemilikan karena `records` bersama di MVP.
 - Frontend menyimpan JWT hanya di `sessionStorage` key `dataflow-auth-token`;
   logout dan respons 401 menghapus token serta state auth. Password tidak
   pernah disimpan di storage atau ditampilkan ulang.
 - Rate limiting diterapkan pada endpoint autentikasi (`POST /api/v1/auth/register`,
   `POST /api/v1/auth/login`): 10 request per menit per IP, fixed-window
-  in-memory (tidak menggunakan dependency eksternal).
+  in-memory (tidak menggunakan dependency eksternal). `GET /api/v1/auth/me`
+  tidak terkena limiter ini agar cek sesi tidak dianggap percobaan login;
+  frontend hanya membersihkan sesi pada respons `401`, bukan `429`/`500`.
+- Respons endpoint sensitif (`/api/v1/auth/*`, `/api/v1/users*`) membawa
+  `Cache-Control: no-store`; endpoint lain dan static frontend tidak diubah.
 - Header keamanan HTTP diterapkan pada semua respons:
   `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
   `Content-Security-Policy` (default-src 'self', frame-ancestors 'none',
@@ -417,8 +510,15 @@ melakukan pekerjaan yang tumbuh linear tanpa batas pada tiap request**.
 ## 7. Deployment Native (Rencana)
 
 - **Database:** PostgreSQL 16 dengan migrasi SQL `001_init.sql`,
-  `002_records_indexes.sql`, dan `003_records_category_status_amount_index.sql`;
-  kredensial lokal hanya lewat env dan tidak di-commit.
+  `002_records_indexes.sql`, `003_records_category_status_amount_index.sql`,
+  dan `004_users_rbac.sql`; kredensial lokal hanya lewat env dan tidak
+  di-commit.
+- **Bootstrap admin:** daftarkan akun lebih dulu saat `BOOTSTRAP_ADMIN_EMAIL`
+  kosong (role `viewer`), lalu set `BOOTSTRAP_ADMIN_EMAIL` ke email akun
+  terdaftar tersebut, restart backend, verifikasi role `admin`, kemudian
+  kosongkan `BOOTSTRAP_ADMIN_EMAIL` dan restart kembali. Tidak ada
+  akun/password default; registrasi publik tidak pernah mempromosikan admin,
+  dan bootstrap tidak membuat akun atau mengubah role setelah admin ada.
 - **Backend:** build `go build`, jalankan sebagai service systemd atau proses
   manual; konfigurasi via env file dengan permission terbatas. Untuk static
   SPA, `APP_ENV=production` dan `frontend/dist` lengkap wajib tersedia; jika
@@ -432,7 +532,10 @@ melakukan pekerjaan yang tumbuh linear tanpa batas pada tiap request**.
 
 Sudah diputuskan (detail di `docs/mvp-design.md`):
 - Satu tabel `records` bersama, tanpa `datasets`/FK, read-only, kolom tetap.
-- Endpoint: health, register, login, me, list records.
+- Endpoint: health, register, login, me, list records, serta RBAC admin-only
+  untuk list user dan ubah role.
+- Role `admin`/`operator`/`viewer` per user dari database; semua role membaca
+  records; manajemen user hanya admin; admin terakhir dilindungi.
 - Keyset pagination tanpa total count; search trigram nama; filter
   kategori/status; sort `created_at`/`amount`.
 - JWT HS256 1 jam di `sessionStorage`; frontend produksi disajikan backend Go.
@@ -440,7 +543,7 @@ Sudah diputuskan (detail di `docs/mvp-design.md`):
 
 Ditunda sampai ada kebutuhan/hasil ukur:
 - Multi-dataset dan kepemilikan per user.
-- Refresh token/cookie HttpOnly + CSRF, rate limiting.
+- Refresh token/cookie HttpOnly + CSRF, rate limiting canggih.
 - CRUD/import/export record.
 - Indeks tambahan untuk kombinasi `sort=amount` + filter/search.
 - Total count, kompresi gzip, virtualisasi baris frontend.

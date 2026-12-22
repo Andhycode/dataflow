@@ -14,10 +14,14 @@ func TestLoadDefaults(t *testing.T) {
 	t.Setenv("JWT_SECRET", "0123456789abcdef0123456789abcdef")
 	t.Setenv("JWT_TTL", "")
 	t.Setenv("SHUTDOWN_TIMEOUT", "")
+	t.Setenv("BOOTSTRAP_ADMIN_EMAIL", "")
 
 	cfg, err := Load()
 	if err != nil {
 		t.Fatalf("Load() error = %v", err)
+	}
+	if cfg.BootstrapAdminEmail != "" {
+		t.Errorf("BootstrapAdminEmail = %q, want kosong", cfg.BootstrapAdminEmail)
 	}
 	if cfg.Env != "development" {
 		t.Errorf("Env = %q, want development", cfg.Env)
@@ -48,10 +52,14 @@ func TestLoadOverrides(t *testing.T) {
 	t.Setenv("JWT_SECRET", "0123456789abcdef0123456789abcdef")
 	t.Setenv("JWT_TTL", " 2h ")
 	t.Setenv("SHUTDOWN_TIMEOUT", " 5s ")
+	t.Setenv("BOOTSTRAP_ADMIN_EMAIL", " Admin@Example.COM ")
 
 	cfg, err := Load()
 	if err != nil {
 		t.Fatalf("Load() error = %v", err)
+	}
+	if cfg.BootstrapAdminEmail != "admin@example.com" {
+		t.Errorf("BootstrapAdminEmail = %q, want admin@example.com", cfg.BootstrapAdminEmail)
 	}
 	if cfg.Env != "production" || cfg.HTTPAddr != "127.0.0.1:9090" {
 		t.Errorf("unexpected env/addr: %q %q", cfg.Env, cfg.HTTPAddr)
@@ -130,6 +138,7 @@ func TestLoadJWTSecretValidation(t *testing.T) {
 			t.Setenv("DB_MIN_CONNS", "")
 			t.Setenv("JWT_TTL", "")
 			t.Setenv("SHUTDOWN_TIMEOUT", "")
+			t.Setenv("BOOTSTRAP_ADMIN_EMAIL", "")
 			for key, value := range tt.env {
 				t.Setenv(key, value)
 			}
@@ -179,6 +188,10 @@ func TestLoadInvalidValues(t *testing.T) {
 			name: "jwt ttl nol",
 			env:  map[string]string{"DATABASE_URL": validURL, "JWT_TTL": "0s"},
 		},
+		{
+			name: "bootstrap admin email tidak valid",
+			env:  map[string]string{"DATABASE_URL": validURL, "BOOTSTRAP_ADMIN_EMAIL": "bukan-email"},
+		},
 	}
 
 	for _, tt := range tests {
@@ -187,6 +200,7 @@ func TestLoadInvalidValues(t *testing.T) {
 			t.Setenv("DB_MIN_CONNS", "")
 			t.Setenv("JWT_TTL", "")
 			t.Setenv("SHUTDOWN_TIMEOUT", "")
+			t.Setenv("BOOTSTRAP_ADMIN_EMAIL", "")
 			for key, value := range tt.env {
 				t.Setenv(key, value)
 			}

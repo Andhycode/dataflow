@@ -6,7 +6,7 @@ dan mencapai target performa 1,5 juta record ≤ 3 detik.
 
 Rancangan teknis MVP dan database: `docs/mvp-design.md`.
 
-## Status Implementasi (2026-12-21)
+## Status Implementasi (2026-12-22)
 
 - **Backend Stage 1–5 selesai:** fondasi Go + Gin + pgx, migrasi PostgreSQL,
   autentikasi JWT, generator 1,5 juta record, indeks, dan API
@@ -84,6 +84,14 @@ Rancangan teknis MVP dan database: `docs/mvp-design.md`.
   error plus JSON 404 (bukan halaman kosong). Unit test static ditambahkan.
   Semua test Go (termasuk -race), vet, build, dan
   frontend typecheck/lint/build lolos.
+- **Stage 14 selesai (RBAC & Manajemen Pengguna):** role per user
+  (`admin`/`operator`/`viewer`) via migration `004_users_rbac.sql` (user lama
+  default `viewer`), otorisasi berbasis role terbaru dari database pada tiap
+  request, endpoint admin-only `GET /api/v1/users` dan
+  `PATCH /api/v1/users/:id/role`, perlindungan admin terakhir, bootstrap aman
+  lewat `BOOTSTRAP_ADMIN_EMAIL`, serta frontend role-aware dengan halaman
+  Manajemen Pengguna `/users`. Semua role tetap dapat membaca records. Test
+  unit/middleware/integration dan frontend checks lolos.
 - **Belum dikerjakan:** deployment produksi (systemd/manual).
 
 ## Fase 0 — Fondasi & Persiapan (selesai)
@@ -223,3 +231,20 @@ kegagalan endpoint list.)
 
 **Kriteria selesai:** aplikasi dapat dijalankan dari awal sesuai dokumentasi,
 semua test lolos, dan laporan performa tersedia.
+
+## Fase 8 — RBAC & Manajemen Pengguna (Stage 14)
+- [x] Migration `004_users_rbac.sql`: kolom `users.role` dengan CHECK
+      `admin`/`operator`/`viewer`, default `viewer` untuk user lama.
+- [x] Otorisasi backend membaca role terbaru dari database per request;
+      token JWT tetap hanya membawa `sub` sehingga demosi/promosi langsung
+      berlaku.
+- [x] Endpoint `GET /api/v1/users` (keyset pagination, limit 1–100, tanpa
+      `password_hash`) dan `PATCH /api/v1/users/:id/role` khusus admin.
+- [x] Proteksi admin terakhir (transaksi + advisory lock) dan bootstrap admin
+      aman via `BOOTSTRAP_ADMIN_EMAIL` untuk akun terdaftar (registrasi selalu
+      `viewer`, tanpa akun/password default; env dikosongkan setelah verifikasi).
+- [x] Frontend role-aware: `RoleRoute`, navigasi admin, badge role akun, dan
+      halaman Manajemen Pengguna `/users` dengan ubah role + feedback error.
+- [x] Test unit, middleware, integration RBAC (termasuk perubahan role
+      langsung berlaku) dan verifikasi frontend typecheck/lint/build.
+- [x] Dokumentasi arsitektur, MVP design, demo guide, dan AGENTS diperbarui.

@@ -13,12 +13,14 @@ import (
 
 const authRequestBodyLimit = 4096
 
-// AuthService adalah kebutuhan minimal route autentikasi.
+// AuthService adalah kebutuhan minimal route autentikasi dan manajemen user.
 type AuthService interface {
 	Register(ctx context.Context, email, password string) (auth.User, error)
 	Login(ctx context.Context, email, password string) (auth.LoginResult, error)
 	GetByID(ctx context.Context, id int64) (auth.User, error)
 	ParseToken(token string) (int64, error)
+	ListUsers(ctx context.Context, limit int, afterID int64) (auth.UserListResult, error)
+	UpdateUserRole(ctx context.Context, targetID int64, role auth.Role) (auth.User, error)
 }
 
 type authRequest struct {
@@ -82,29 +84,18 @@ func loginHandler(service AuthService) gin.HandlerFunc {
 				"user": gin.H{
 					"id":    result.User.ID,
 					"email": result.User.Email,
+					"role":  result.User.Role,
 				},
 			},
 		})
 	}
 }
 
-func meHandler(service AuthService) gin.HandlerFunc {
+func meHandler() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		value, ok := c.Get(userIDContextKey)
-		userID, okType := value.(int64)
-		if !ok || !okType || userID <= 0 {
+		user, ok := currentAuthUser(c)
+		if !ok || user.ID <= 0 {
 			respondError(c, http.StatusUnauthorized, "UNAUTHORIZED", "autentikasi diperlukan")
-			return
-		}
-
-		user, err := service.GetByID(c.Request.Context(), userID)
-		if err != nil {
-			if errors.Is(err, auth.ErrUserNotFound) {
-				respondError(c, http.StatusUnauthorized, "UNAUTHORIZED", "token tidak valid")
-				return
-			}
-			log.Printf("ambil profil gagal: %v", err)
-			respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "terjadi kesalahan pada server")
 			return
 		}
 

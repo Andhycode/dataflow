@@ -12,10 +12,28 @@ export interface HealthResponse {
   };
 }
 
+export type UserRole = 'admin' | 'operator' | 'viewer';
+
 export interface AuthUser {
   id: number;
   email: string;
+  role: UserRole;
   created_at?: string;
+}
+
+export interface UsersPageInfo {
+  limit: number;
+  has_more: boolean;
+  next_cursor: string;
+}
+
+export interface UsersResponse {
+  data: AuthUser[];
+  page: UsersPageInfo;
+}
+
+export interface UpdateUserRoleResponse {
+  data: AuthUser;
 }
 
 export interface LoginPayload {
@@ -37,7 +55,7 @@ export interface LoginResponse {
     token: string;
     token_type: 'Bearer';
     expires_at: string;
-    user: Pick<AuthUser, 'id' | 'email'>;
+    user: Pick<AuthUser, 'id' | 'email' | 'role'>;
   };
 }
 

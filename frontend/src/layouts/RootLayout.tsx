@@ -3,16 +3,32 @@ import { Outlet } from 'react-router-dom';
 import { Brand } from '../components/layout/Brand';
 import { AppNavigation } from '../components/layout/AppNavigation';
 import { ThemeToggle } from '../components/ThemeToggle';
+import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { useAuth } from '../context/authContext';
+import type { UserRole } from '../types/api';
+import { getRoleBadgeVariant, getRoleLabel } from '../utils/roles';
 
-function AccountPanel({ email, onLogout }: { email?: string; onLogout: () => void }) {
+function AccountPanel({
+  email,
+  role,
+  onLogout,
+}: {
+  email?: string;
+  role?: UserRole;
+  onLogout: () => void;
+}) {
   return (
     <div className="rounded-lg border border-border bg-surface-muted p-3">
       <p className="text-meta font-semibold uppercase tracking-[0.14em] text-muted">Akun</p>
       <p className="mt-1 truncate text-label font-medium text-foreground" title={email}>
         {email ?? '—'}
       </p>
+      {role ? (
+        <Badge variant={getRoleBadgeVariant(role)} className="mt-2">
+          {getRoleLabel(role)}
+        </Badge>
+      ) : null}
       <Button variant="danger" size="sm" className="mt-3 w-full" onClick={onLogout}>
         Keluar
       </Button>
@@ -74,7 +90,7 @@ export function RootLayout() {
           <div className="mt-8 flex-1">
             <AppNavigation />
           </div>
-          <AccountPanel email={user?.email} onLogout={handleLogout} />
+          <AccountPanel email={user?.email} role={user?.role} onLogout={handleLogout} />
         </aside>
 
         <div className="flex min-h-screen min-w-0 flex-col">
@@ -132,7 +148,7 @@ export function RootLayout() {
             >
               <div className="flex flex-col gap-6">
                 <AppNavigation onNavigate={() => setMenuOpen(false)} />
-                <AccountPanel email={user?.email} onLogout={handleLogout} />
+                <AccountPanel email={user?.email} role={user?.role} onLogout={handleLogout} />
               </div>
             </div>
           </header>

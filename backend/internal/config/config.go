@@ -3,6 +3,7 @@ package config
 import (
 	"bytes"
 	"fmt"
+	"net/mail"
 	"os"
 	"strconv"
 	"strings"
@@ -24,14 +25,15 @@ var placeholderJWTSecret = []byte("ganti-dengan-secret-acak-minimal-32-byte")
 
 // Config berisi konfigurasi runtime backend.
 type Config struct {
-	Env             string
-	HTTPAddr        string
-	DatabaseURL     string
-	JWTSecret       string
-	JWTTTL          time.Duration
-	DBMaxConns      int32
-	DBMinConns      int32
-	ShutdownTimeout time.Duration
+	Env                 string
+	HTTPAddr            string
+	DatabaseURL         string
+	JWTSecret           string
+	JWTTTL              time.Duration
+	BootstrapAdminEmail string
+	DBMaxConns          int32
+	DBMinConns          int32
+	ShutdownTimeout     time.Duration
 }
 
 // Load membaca konfigurasi dari environment variable.
@@ -48,6 +50,12 @@ func Load() (Config, error) {
 	if cfg.DatabaseURL == "" {
 		return Config{}, fmt.Errorf("DATABASE_URL wajib diatur")
 	}
+
+	bootstrapEmail, err := normalizeOptionalEmail(os.Getenv("BOOTSTRAP_ADMIN_EMAIL"))
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.BootstrapAdminEmail = bootstrapEmail
 
 	// Validasi JWT_SECRET: minimal panjang dan tidak boleh nilai placeholder.
 	if len(cfg.JWTSecret) < minJWTSecretBytes {
@@ -96,6 +104,21 @@ func envOrDefault(key, fallback string) string {
 		return fallback
 	}
 	return value
+}
+
+func normalizeOptionalEmail(raw string) (string, error) {
+	email := strings.ToLower(strings.TrimSpace(raw))
+	if email == "" {
+		return "", nil
+	}
+	if len(email) > 254 || !strings.Contains(email, "@") {
+		return "", fmt.Errorf("BOOTSTRAP_ADMIN_EMAIL tidak valid")
+	}
+	addr, err := mail.ParseAddress(email)
+	if err != nil || addr.Address != email {
+		return "", fmt.Errorf("BOOTSTRAP_ADMIN_EMAIL tidak valid")
+	}
+	return email, nil
 }
 
 func intEnv(key string, fallback int) (int, error) {

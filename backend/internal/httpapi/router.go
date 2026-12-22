@@ -9,6 +9,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"dataflow/internal/auth"
 	"dataflow/internal/middleware"
 )
 
@@ -30,6 +31,7 @@ func NewRouterWithEnv(appEnv, distDir string, db Pinger, authService AuthService
 	router.Use(gin.Logger())
 
 	router.Use(middleware.SecurityHeadersWithJSON())
+	router.Use(middleware.NoStoreSensitiveResponses())
 	router.Use(gin.Recovery())
 
 	router.Use(bodyLimitMiddleware(1 << 20))
@@ -46,12 +48,23 @@ func NewRouterWithEnv(appEnv, distDir string, db Pinger, authService AuthService
 	}
 
 	authGroup := router.Group("/api/v1/auth")
-	authGroup.Use(middleware.NewRateLimiter(10, time.Minute).GinMiddleware())
-	authGroup.POST("/register", registerHandler(authService))
-	authGroup.POST("/login", loginHandler(authService))
-	authGroup.GET("/me", requireAuth(authService), meHandler(authService))
+	authLimiter := middleware.NewRateLimiter(10, time.Minute).GinMiddleware()
+	authGroup.POST("/register", authLimiter, registerHandler(authService))
+	authGroup.POST("/login", authLimiter, loginHandler(authService))
+	// /me tidak dibatasi rate limiter agar cek sesi normal tidak ikut
+	// terhitung sebagai percobaan login/register.
+	authGroup.GET("/me", requireAuth(authService), meHandler())
 
-	router.GET("/api/v1/records", requireAuth(authService), listRecordsHandler(recordsService))
+	router.GET("/api/v1/records",
+		requireAuth(authService),
+		requireRole(auth.RoleAdmin, auth.RoleOperator, auth.RoleViewer),
+		listRecordsHandler(recordsService),
+	)
+
+	usersGroup := router.Group("/api/v1/users")
+	usersGroup.Use(requireAuth(authService), requireRole(auth.RoleAdmin))
+	usersGroup.GET("", listUsersHandler(authService))
+	usersGroup.PATCH("/:id/role", updateUserRoleHandler(authService))
 
 	return router
 }

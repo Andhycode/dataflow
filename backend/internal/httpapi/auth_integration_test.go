@@ -97,6 +97,7 @@ func TestAuthFlowIntegration(t *testing.T) {
 		Data struct {
 			ID        int64     `json:"id"`
 			Email     string    `json:"email"`
+			Role      string    `json:"role"`
 			CreatedAt time.Time `json:"created_at"`
 		} `json:"data"`
 	}
@@ -108,6 +109,9 @@ func TestAuthFlowIntegration(t *testing.T) {
 	}
 	if registerResp.Data.ID <= 0 {
 		t.Errorf("id user = %d, want > 0", registerResp.Data.ID)
+	}
+	if registerResp.Data.Role != string(auth.RoleViewer) {
+		t.Errorf("role register = %q, want %q", registerResp.Data.Role, auth.RoleViewer)
 	}
 
 	var storedHash string
@@ -163,6 +167,7 @@ func TestAuthFlowIntegration(t *testing.T) {
 			User      struct {
 				ID    int64  `json:"id"`
 				Email string `json:"email"`
+				Role  string `json:"role"`
 			} `json:"user"`
 		} `json:"data"`
 	}
@@ -174,6 +179,9 @@ func TestAuthFlowIntegration(t *testing.T) {
 	}
 	if loginResp.Data.User.Email != email || loginResp.Data.User.ID != registerResp.Data.ID {
 		t.Errorf("user login = %+v, tidak sesuai user terdaftar", loginResp.Data.User)
+	}
+	if loginResp.Data.User.Role != string(auth.RoleViewer) {
+		t.Errorf("role login = %q, want %q", loginResp.Data.User.Role, auth.RoleViewer)
 	}
 	remaining := time.Until(loginResp.Data.ExpiresAt)
 	if remaining < 59*time.Minute || remaining > 61*time.Minute {
@@ -199,6 +207,9 @@ func TestAuthFlowIntegration(t *testing.T) {
 	}
 	if meResp.Data.ID != registerResp.Data.ID || meResp.Data.Email != email {
 		t.Errorf("me data = %+v, tidak sesuai user terdaftar", meResp.Data)
+	}
+	if meResp.Data.Role != auth.RoleViewer {
+		t.Errorf("role me = %q, want %q", meResp.Data.Role, auth.RoleViewer)
 	}
 }
 

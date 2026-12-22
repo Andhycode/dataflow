@@ -15,10 +15,12 @@ import (
 )
 
 type fakeAuthService struct {
-	registerFn   func(ctx context.Context, email, password string) (auth.User, error)
-	loginFn      func(ctx context.Context, email, password string) (auth.LoginResult, error)
-	getByIDFn    func(ctx context.Context, id int64) (auth.User, error)
-	parseTokenFn func(token string) (int64, error)
+	registerFn       func(ctx context.Context, email, password string) (auth.User, error)
+	loginFn          func(ctx context.Context, email, password string) (auth.LoginResult, error)
+	getByIDFn        func(ctx context.Context, id int64) (auth.User, error)
+	parseTokenFn     func(token string) (int64, error)
+	listUsersFn      func(ctx context.Context, limit int, afterID int64) (auth.UserListResult, error)
+	updateUserRoleFn func(ctx context.Context, targetID int64, role auth.Role) (auth.User, error)
 }
 
 func (f *fakeAuthService) Register(ctx context.Context, email, password string) (auth.User, error) {
@@ -39,7 +41,7 @@ func (f *fakeAuthService) GetByID(ctx context.Context, id int64) (auth.User, err
 	if f.getByIDFn != nil {
 		return f.getByIDFn(ctx, id)
 	}
-	return auth.User{}, nil
+	return auth.User{ID: id, Email: "user@example.com", Role: auth.RoleViewer}, nil
 }
 
 func (f *fakeAuthService) ParseToken(token string) (int64, error) {
@@ -47,6 +49,20 @@ func (f *fakeAuthService) ParseToken(token string) (int64, error) {
 		return f.parseTokenFn(token)
 	}
 	return 0, auth.ErrInvalidToken
+}
+
+func (f *fakeAuthService) ListUsers(ctx context.Context, limit int, afterID int64) (auth.UserListResult, error) {
+	if f.listUsersFn != nil {
+		return f.listUsersFn(ctx, limit, afterID)
+	}
+	return auth.UserListResult{}, nil
+}
+
+func (f *fakeAuthService) UpdateUserRole(ctx context.Context, targetID int64, role auth.Role) (auth.User, error) {
+	if f.updateUserRoleFn != nil {
+		return f.updateUserRoleFn(ctx, targetID, role)
+	}
+	return auth.User{}, nil
 }
 
 func performJSONRequest(t *testing.T, router http.Handler, method, path, body, authorization string) *httptest.ResponseRecorder {
@@ -156,7 +172,7 @@ func TestLoginHandlerSuccess(t *testing.T) {
 			return auth.LoginResult{
 				Token:     "token.jwt.valid",
 				ExpiresAt: expiresAt,
-				User:      auth.User{ID: 7, Email: "user@example.com"},
+				User:      auth.User{ID: 7, Email: "user@example.com", Role: auth.RoleOperator},
 			}, nil
 		},
 	}
@@ -177,7 +193,7 @@ func TestLoginHandlerSuccess(t *testing.T) {
 		t.Errorf("data login = %v", data)
 	}
 	user := data["user"].(map[string]any)
-	if user["id"].(float64) != 7 || user["email"] != "user@example.com" {
+	if user["id"].(float64) != 7 || user["email"] != "user@example.com" || user["role"] != "operator" {
 		t.Errorf("user login = %v", user)
 	}
 	if _, exists := user["created_at"]; exists {
@@ -263,6 +279,7 @@ func TestMeHandlerSuccess(t *testing.T) {
 			return auth.User{
 				ID:        id,
 				Email:     "user@example.com",
+				Role:      auth.RoleViewer,
 				CreatedAt: time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC),
 			}, nil
 		},

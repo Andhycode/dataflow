@@ -44,9 +44,22 @@ func run() error {
 	}
 	defer pool.Close()
 
-	authService, err := auth.NewService(pool, cfg.JWTSecret, cfg.JWTTTL)
+	authOptions := make([]auth.ServiceOption, 0, 1)
+	if cfg.BootstrapAdminEmail != "" {
+		authOptions = append(authOptions, auth.WithBootstrapAdminEmail(cfg.BootstrapAdminEmail))
+	}
+	authService, err := auth.NewService(pool, cfg.JWTSecret, cfg.JWTTTL, authOptions...)
 	if err != nil {
 		return fmt.Errorf("konfigurasi auth: %w", err)
+	}
+	bootstrapCtx, cancelBootstrap := context.WithTimeout(rootCtx, 5*time.Second)
+	promoted, err := authService.EnsureBootstrapAdmin(bootstrapCtx)
+	cancelBootstrap()
+	if err != nil {
+		return fmt.Errorf("bootstrap admin: %w", err)
+	}
+	if promoted {
+		log.Println("bootstrap admin diterapkan dari BOOTSTRAP_ADMIN_EMAIL")
 	}
 	recordsService := records.NewService(pool)
 

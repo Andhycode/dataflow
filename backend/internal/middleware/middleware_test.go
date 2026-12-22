@@ -249,3 +249,35 @@ func TestSecurityHeadersOnPanic(t *testing.T) {
 		t.Errorf("X-XSS-Protection tidak boleh diset (deprecated)")
 	}
 }
+
+func TestNoStoreSensitiveResponses(t *testing.T) {
+	tests := []struct {
+		name string
+		path string
+		want string
+	}{
+		{name: "auth login", path: "/api/v1/auth/login", want: "no-store"},
+		{name: "auth register", path: "/api/v1/auth/register", want: "no-store"},
+		{name: "auth me", path: "/api/v1/auth/me", want: "no-store"},
+		{name: "users list", path: "/api/v1/users", want: "no-store"},
+		{name: "users role", path: "/api/v1/users/12/role", want: "no-store"},
+		{name: "records", path: "/api/v1/records", want: ""},
+		{name: "healthz", path: "/healthz", want: ""},
+		{name: "static root", path: "/", want: ""},
+		{name: "static asset", path: "/assets/index.js", want: ""},
+		{name: "auth prefix mirip", path: "/api/v1/authx", want: ""},
+		{name: "users prefix mirip", path: "/api/v1/usersx", want: ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			c.Request = httptest.NewRequest(http.MethodGet, tt.path, nil)
+			NoStoreSensitiveResponses()(c)
+			if got := w.Header().Get("Cache-Control"); got != tt.want {
+				t.Errorf("Cache-Control untuk %s = %q, want %q", tt.path, got, tt.want)
+			}
+		})
+	}
+}

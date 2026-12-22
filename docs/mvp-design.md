@@ -1,7 +1,8 @@
 # Rancangan MVP & Database DataFlow
 
-Status: **keputusan desain; backend Stage 1–5 dan frontend Stage 6–9 sudah
-diimplementasikan** (detail implementasi di `docs/architecture.md`).
+Status: **keputusan desain; backend Stage 1–5, frontend Stage 6–9, pengerasan
+Stage 11–13, dan RBAC Stage 14 sudah diimplementasikan** (detail implementasi
+di `docs/architecture.md`).
 Dokumen ini melengkapi `docs/architecture.md` dan `docs/roadmap.md`. Tidak ada
 kode, migrasi, atau dependency yang dibuat pada tahap perencanaan ini.
 
@@ -10,9 +11,10 @@ kode, migrasi, atau dependency yang dibuat pada tahap perencanaan ini.
 | Topik | Keputusan MVP | Alasan |
 |-------|---------------|--------|
 | Tabel data | Satu tabel `records` bersama (tanpa `datasets`) | Sesuai kebutuhan 1,5 juta data dummy; menghindari join dan indeks tambahan |
-| Relasi | `users` berdiri sendiri; `records` tidak punya FK | Data dummy bersifat read-only bersama; otorisasi cukup "harus login" |
+| Relasi | `users` berdiri sendiri; `records` tidak punya FK | Data dummy bersifat read-only bersama; semua user terautentikasi boleh membaca records |
 | Akses data | Read-only: list, search, filter, sort, pagination | Fokus performa baca; generator mengisi data, bukan API tulis |
-| Auth | Register, login, `me`; JWT HS256 | Sesuai kebutuhan login, tetap sederhana (tanpa refresh token/role) |
+| Auth | Register, login, `me`; JWT HS256; role `admin`/`operator`/`viewer` | Login tetap sederhana; RBAC cukup untuk manajemen pengguna (tanpa refresh token) |
+| Manajemen user | Admin-only list user (cursor) + ubah role; admin terakhir dilindungi | Kebutuhan otorisasi dasar; tanpa CRUD user/hapus akun di MVP |
 | Search | Substring case-insensitive pada `name` via `pg_trgm` GIN | Mendukung pencarian potongan kata; ekstensi tersedia di environment |
 | Filter | `category`, `status` | Cukup untuk kebutuhan MVP dan jumlah indeks tetap terkendali |
 | Sort | `created_at` (default), `amount`; arah `asc`/`desc` | Dua pola urutan utama dengan indeks yang jelas |
@@ -23,6 +25,8 @@ kode, migrasi, atau dependency yang dibuat pada tahap perencanaan ini.
 
 ### Lingkup MVP
 - Autentikasi: register, login, ambil profil sendiri.
+- RBAC: role `admin`/`operator`/`viewer`; manajemen pengguna (daftar + ubah
+  role) khusus admin; bootstrap admin aman.
 - Tabel `records` berisi 1.500.000 data dummy yang dihasilkan generator.
 - Halaman login/register dan halaman tabel record dengan:
   - pencarian nama,
@@ -33,7 +37,8 @@ kode, migrasi, atau dependency yang dibuat pada tahap perencanaan ini.
 
 ### Non-lingkup MVP
 - CRUD record, upload/import CSV, edit/hapus massal.
-- Tabel `datasets`, kepemilikan per user, role/admin, multi-tenant.
+- Tabel `datasets`, kepemilikan per user, multi-tenant.
+- CRUD user (hapus/ubah email/reset password), audit log, verifikasi email.
 - Refresh token, logout server-side/token revocation.
 - Total record exact per request, cache eksternal (Redis), Elasticsearch.
 - Export data, rate limiting canggih, audit log.
@@ -59,8 +64,10 @@ Base path: `/api/v1`. Format respons sukses: JSON `{ "data": ... }`.
 | `GET` | `/healthz` | Tidak | Cek proses + `Ping` database dengan timeout singkat |
 | `POST` | `/api/v1/auth/register` | Tidak | Daftar user baru |
 | `POST` | `/api/v1/auth/login` | Tidak | Login, dapat JWT |
-| `GET` | `/api/v1/auth/me` | Bearer | Profil user dari token |
-| `GET` | `/api/v1/records` | Bearer | List record: pagination, search, filter, sort |
+| `GET` | `/api/v1/auth/me` | Bearer | Profil user saat ini (role dari database) |
+| `GET` | `/api/v1/records` | Bearer (semua role) | List record: pagination, search, filter, sort |
+| `GET` | `/api/v1/users` | Bearer admin | List user dengan cursor pagination |
+| `PATCH` | `/api/v1/users/:id/role` | Bearer admin | Ubah role user (kecuali menurunkan admin terakhir) |
 
 Tidak ada endpoint CRUD record dan tidak ada `GET /records/:id` di MVP.
 
@@ -72,7 +79,9 @@ Request:
 - Email di-trim dan diubah ke lowercase sebelum disimpan; validasi format
   dasar dan panjang maks 254.
 - Password 8–72 byte (batas bcrypt), di-hash bcrypt sebelum disimpan.
-- Respons `201`: `{ "data": { "id": 1, "email": "...", "created_at": "..." } }`.
+- Respons `201`: `{ "data": { "id": 1, "email": "...", "role": "viewer", "created_at": "..." } }`.
+  Registrasi normal selalu `viewer`; satu-satunya pengecualian adalah
+  bootstrap admin via `BOOTSTRAP_ADMIN_EMAIL` saat belum ada admin.
 - Email sudah terdaftar → `409 EMAIL_TAKEN`.
 
 #### `POST /api/v1/auth/login`
@@ -84,7 +93,7 @@ Request: `{ "email": "...", "password": "..." }`.
     "token": "<jwt>",
     "token_type": "Bearer",
     "expires_at": "2026-12-19T12:00:00Z",
-    "user": { "id": 1, "email": "user@example.com" }
+    "user": { "id": 1, "email": "user@example.com", "role": "viewer" }
   }
 }
 ```
@@ -93,7 +102,56 @@ Request: `{ "email": "...", "password": "..." }`.
 
 #### `GET /api/v1/auth/me`
 Header `Authorization: Bearer <token>`.
-Respons `200`: `{ "data": { "id": 1, "email": "...", "created_at": "..." } }`.
+Respons `200`: `{ "data": { "id": 1, "email": "...", "role": "viewer", "created_at": "..." } }`.
+Role dibaca ulang dari database pada tiap request terautentikasi, sehingga
+perubahan role langsung terlihat walau token lama belum kedaluwarsa.
+
+#### `GET /api/v1/users`
+Header `Authorization: Bearer <token>` milik role `admin`.
+- Query `limit` 1–100 (default 20) dan `cursor` opaque base64url maksimum 128
+  byte untuk keyset berdasarkan `id` ascending.
+- Respons `200`:
+```json
+{
+  "data": [
+    {
+      "id": 1,
+      "email": "admin@example.com",
+      "role": "admin",
+      "created_at": "2026-05-01T10:20:30Z"
+    }
+  ],
+  "page": {
+    "limit": 20,
+    "has_more": true,
+    "next_cursor": "<base64url>"
+  }
+}
+```
+- Tidak pernah memuat `password_hash`; non-admin `403 FORBIDDEN`; tanpa/token
+  tidak valid `401 UNAUTHORIZED`.
+
+#### `PATCH /api/v1/users/:id/role`
+Header `Authorization: Bearer <token>` milik role `admin`.
+Request: `{ "role": "operator" }` dengan role `admin`, `operator`, atau
+`viewer`.
+- Respons `200`: `{ "data": { "id": 2, "email": "...", "role": "operator", "created_at": "..." } }`.
+- `400 VALIDATION_ERROR` untuk id/role tidak valid, `404 USER_NOT_FOUND` bila
+  user tidak ada, `409 LAST_ADMIN` bila mencoba menurunkan admin terakhir.
+  Pengecekan dan update berjalan dalam satu transaksi dengan advisory lock.
+
+#### Bootstrap Admin
+`BOOTSTRAP_ADMIN_EMAIL` opsional (default kosong). Tidak ada akun atau password
+default. Seluruh registrasi publik selalu menghasilkan role `viewer`, termasuk
+bila emailnya sama dengan `BOOTSTRAP_ADMIN_EMAIL`; pengetahuan tentang alamat
+email bukan bukti kepemilikan email. Promosi hanya dilakukan saat API start
+oleh `EnsureBootstrapAdmin`: bila belum ada admin dan email tersebut sudah
+terdaftar, akun itu dipromosikan menjadi `admin`. Jika email belum terdaftar,
+bootstrap tidak membuat akun dan tidak mengubah role apa pun. Setelah ada
+admin, bootstrap tidak mengubah role lagi. Email harus dinormalisasi lowercase
+dan valid seperti email registrasi. Urutan yang benar: daftar akun saat
+`BOOTSTRAP_ADMIN_EMAIL` kosong, isi env dengan email akun terdaftar, restart,
+verifikasi role `admin`, lalu kosongkan env dan restart kembali.
 
 #### `GET /api/v1/records`
 
@@ -151,11 +209,16 @@ Respons `200`:
 { "error": { "code": "VALIDATION_ERROR", "message": "limit harus 1-100" } }
 ```
 Kode status yang dipakai: `400` validasi, `401` auth/token tidak valid,
-`409` email terdaftar, `500` error internal (detail hanya di log server).
+`403` akses ditolak (non-admin di endpoint manajemen user), `404` user tidak
+ditemukan, `409` email terdaftar atau admin terakhir (`LAST_ADMIN`), `500`
+error internal (detail hanya di log server).
 
 ### Keputusan JWT
 - Algoritma `HS256`; secret dari env `JWT_SECRET` minimal 32 byte acak.
-- Claims: `sub` (user id), `iss` `dataflow`, `iat`, `exp`.
+- Claims: `sub` (user id), `iss` `dataflow`, `iat`, `exp`; role tidak
+  ditanam di token. Middleware memuat user + role terbaru dari database per
+  request sehingga demosi langsung berlaku, sementara respons `/me`, login,
+  register, dan endpoint user tetap menyertakan role.
 - Masa berlaku awal 1 jam (`JWT_TTL`), tanpa refresh token di MVP.
 - Validasi eksplisit: algoritma harus HS256, issuer cocok, `exp` belum lewat,
   `sub` valid.
@@ -171,12 +234,16 @@ Kode status yang dipakai: `400` validasi, `401` auth/token tidak valid,
 
 Database: PostgreSQL 16, driver `pgx`/`pgxpool`. Migrasi berupa file SQL biasa.
 Rancangan migrasi awal dibagi menjadi dua file agar indeks tabel besar dapat
-dibuat **setelah** data dimuat; Stage 9.1 kemudian menambahkan file ketiga:
+dibuat **setelah** data dimuat; Stage 9.1 dan Stage 14 menambahkan file
+berikutnya:
 
 - `001_init.sql`: ekstensi, tabel, constraint dasar, index unik user.
 - `002_records_indexes.sql`: seluruh indeks `records` (termasuk unik `code`).
 - `003_records_category_status_amount_index.sql`: indeks untuk filter
   `category` + `status` dan sort `amount` (ditambahkan Stage 9.1).
+- `004_users_rbac.sql`: kolom `users.role` dengan default `viewer` dan CHECK
+  `admin`/`operator`/`viewer` (ditambahkan Stage 14; user lama menjadi
+  `viewer`).
 
 ### Relasi
 ```text
@@ -187,11 +254,14 @@ dibuat **setelah** data dimuat; Stage 9.1 kemudian menambahkan file ketiga:
 | email (U) |          | code (U)                    |
 | password_ |          | name, category, status      |
 |   hash    |          | amount, created_at          |
+| role      |          |                             |
 | created_at|          |                             |
 +-----------+          +-----------------------------+
 ```
 - Tidak ada FK di MVP. `records` adalah dataset dummy bersama; semua user yang
   terautentikasi boleh membaca.
+- Role user (`admin`/`operator`/`viewer`) hanya mengatur akses manajemen
+  pengguna; belum ada kepemilikan record.
 - Relasi kepemilikan (`users 1—N datasets 1—N records`) hanya ditambahkan bila
   fitur multi-dataset/ownership masuk lingkup.
 
@@ -227,6 +297,13 @@ CREATE TABLE records (
         'active', 'inactive', 'pending'
     ))
 );
+```
+
+### DDL — `004_users_rbac.sql` (tambahan Stage 14)
+```sql
+ALTER TABLE users
+    ADD COLUMN role VARCHAR(16) NOT NULL DEFAULT 'viewer',
+    ADD CONSTRAINT users_role_valid CHECK (role IN ('admin', 'operator', 'viewer'));
 ```
 Catatan:
 - `pg_trgm` sudah tersedia di mesin (paket `postgresql-contrib` terpasang,

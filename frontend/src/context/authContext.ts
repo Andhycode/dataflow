@@ -1,6 +1,8 @@
 import { createContext, useContext } from 'react';
 import type { AuthUser, LoginPayload, RegisterPayload } from '../types/api';
 
+export const AUTH_ME_QUERY_KEY = ['auth', 'me'] as const;
+
 export type AuthStatus = 'checking' | 'authenticated' | 'unauthenticated';
 
 export interface AuthContextValue {

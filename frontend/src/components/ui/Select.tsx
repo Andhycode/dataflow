@@ -3,12 +3,14 @@ import { cn } from '../../utils/cn';
 
 export interface SelectProps extends SelectHTMLAttributes<HTMLSelectElement> {
   label: string;
+  hideLabel?: boolean;
   hint?: string;
   error?: string;
 }
 
 export function Select({
   label,
+  hideLabel = false,
   hint,
   error,
   id,
@@ -24,7 +26,10 @@ export function Select({
 
   return (
     <div className="space-y-1.5">
-      <label htmlFor={selectId} className="block text-label font-medium text-foreground">
+      <label
+        htmlFor={selectId}
+        className={hideLabel ? 'sr-only' : 'block text-label font-medium text-foreground'}
+      >
         {label}
       </label>
       <div className="relative">

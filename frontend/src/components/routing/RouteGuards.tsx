@@ -1,5 +1,7 @@
+import type { ReactNode } from 'react';
 import { Navigate, Outlet } from 'react-router-dom';
 import { useAuth } from '../../context/authContext';
+import type { UserRole } from '../../types/api';
 
 function SessionLoading() {
   return (
@@ -47,4 +49,24 @@ export function ProtectedRoute() {
     return <Navigate to="/login" replace />;
   }
   return <Outlet />;
+}
+
+export function RoleRoute({
+  allowedRoles,
+  children,
+}: {
+  allowedRoles: readonly UserRole[];
+  children: ReactNode;
+}) {
+  const { status, user } = useAuth();
+  if (status === 'checking') {
+    return <SessionLoading />;
+  }
+  if (status === 'unauthenticated' || !user) {
+    return <Navigate to="/login" replace />;
+  }
+  if (!allowedRoles.includes(user.role)) {
+    return <Navigate to="/app" replace />;
+  }
+  return <>{children}</>;
 }
