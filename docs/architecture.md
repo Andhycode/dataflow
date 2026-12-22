@@ -379,6 +379,7 @@ melakukan pekerjaan yang tumbuh linear tanpa batas pada tiap request**.
 - Password di-hash dengan bcrypt (password 8–72 byte).
 - JWT HS256 ditandatangani dengan `JWT_SECRET` dari environment variable
   (minimal 32 byte); issuer dan masa berlaku (awal 1 jam) divalidasi eksplisit.
+  Algoritma signing divalidasi secara eksklusif (`jwt.WithValidMethods`).
 - Semua query parameterized; validasi seluruh input terhadap whitelist.
 - Tidak ada secret di repository; sediakan `.env.example` tanpa nilai asli.
 - Error internal tidak dibocorkan ke response; login gagal memakai pesan
@@ -388,6 +389,20 @@ melakukan pekerjaan yang tumbuh linear tanpa batas pada tiap request**.
 - Frontend menyimpan JWT hanya di `sessionStorage` key `dataflow-auth-token`;
   logout dan respons 401 menghapus token serta state auth. Password tidak
   pernah disimpan di storage atau ditampilkan ulang.
+- Rate limiting diterapkan pada endpoint autentikasi (`POST /api/v1/auth/register`,
+  `POST /api/v1/auth/login`): 10 request per menit per IP, fixed-window
+  in-memory (tidak menggunakan dependency eksternal).
+- Header keamanan HTTP diterapkan pada semua respons:
+  `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
+  `Content-Security-Policy` (default-src 'self', frame-ancestors 'none',
+  dll.), `Referrer-Policy: strict-origin-when-cross-origin`,
+  dan `X-XSS-Protection: 1; mode=block`.
+- Body size request dibatasi 1 MiB pada semua endpoint untuk mencegah
+  payload besar (DoS).
+- Konfigurasi production gagal secara aman jika `APP_ENV=production` dan
+  `JWT_SECRET` menggunakan nilai placeholder dari `.env.example`.
+- Endpoint yang tidak dikenali mengembalikan JSON 404 (`NOT_FOUND`) tanpa
+  HTML default Gin.
 
 ## 7. Deployment Native (Rencana)
 

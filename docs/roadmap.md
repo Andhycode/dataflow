@@ -66,7 +66,14 @@ Rancangan teknis MVP dan database: `docs/mvp-design.md`.
   available ~255 MiB) — endpoint list tetap p95 48,78 ms. 5 VU dipakai sebagai
   beban valid pada mesin ini; 10 VU tidak dinyatakan lulus penuh. Tidak ada
   perubahan backend/frontend/db/data user; kredensial tidak di-commit.
-- **Belum dikerjakan:** pengerasan/deployment produksi.
+- **Stage 12 selesai (Security & Production Hardening):** rate limiting
+  login/register (10 req/menit/IP, in-memory fixed window), HTTP security
+  headers (X-Content-Type-Options, X-Frame-Options DENY, CSP, Referrer-Policy,
+  X-XSS-Protection), body size limit 1 MiB semua endpoint, validasi konfigurasi
+  production (JWT_SECRET tidak boleh placeholder di APP_ENV=production), serta
+  handler 404 JSON. Unit test middleware ditambahkan. Semua test Go dan
+  build frontend produksi lolos.
+- **Belum dikerjakan:** deployment produksi (systemd/manual).
 
 ## Fase 0 — Fondasi & Persiapan (selesai)
 - [x] Cek repository dan environment.
@@ -196,8 +203,8 @@ latensi list tetapi tidak lulus penuh karena saturasi CPU mesin, bukan
 kegagalan endpoint list.)
 
 ## Fase 7 — Pengerasan & Penyelesaian
-- [ ] Review keamanan (validasi input, JWT, secret, error handling).
-- [ ] Build produksi backend dan frontend; backend Go menyajikan
+- [x] Review keamanan (validasi input, JWT, secret, error handling).
+- [x] Build produksi backend dan frontend; backend Go menyajikan
       `frontend/dist` (same-origin).
 - [ ] Jalankan native (systemd/manual) dan dokumentasikan cara menjalankan,
       migrasi, seeding, testing, serta hasil benchmark.

@@ -297,3 +297,46 @@ func TestMeHandlerUserNotFound(t *testing.T) {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusUnauthorized)
 	}
 }
+
+func TestLoginHandlerBodyOversized(t *testing.T) {
+	service := &fakeAuthService{}
+	router := NewRouter(fakePinger{}, service, nil)
+
+	// Body JSON valid tapi lebih besar dari authRequestBodyLimit (4096 byte).
+	payload := `{"email":"` + strings.Repeat("a", 5000) + `@contoh.id","password":"rahasia123"}`
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(payload))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("status = %d, want %d (body=%s)", rec.Code, http.StatusRequestEntityTooLarge, rec.Body.String())
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, "PAYLOAD_TOO_LARGE") {
+		t.Errorf("error code tidak sesuai: %s", body)
+	}
+}
+
+func TestLoginHandlerBodyNormal(t *testing.T) {
+	service := &fakeAuthService{
+		loginFn: func(_ context.Context, email, password string) (auth.LoginResult, error) {
+			return auth.LoginResult{
+				Token: "token.jwt.valid",
+				User:  auth.User{ID: 7, Email: "user@example.com"},
+			}, nil
+		},
+	}
+	router := NewRouter(fakePinger{}, service, nil)
+
+	body := `{"email":"user@example.com","password":"rahasia123"}`
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", bytes.NewReader([]byte(body)))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d (body=%s)", rec.Code, http.StatusOK, rec.Body.String())
+	}
+}

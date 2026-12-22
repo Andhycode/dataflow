@@ -115,6 +115,11 @@ func meHandler(service AuthService) gin.HandlerFunc {
 func bindJSON(c *gin.Context, dst any) bool {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, authRequestBodyLimit)
 	if err := c.ShouldBindJSON(dst); err != nil {
+		var maxBytesError *http.MaxBytesError
+		if errors.As(err, &maxBytesError) {
+			respondError(c, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "body request terlalu besar")
+			return false
+		}
 		respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", "body JSON tidak valid")
 		return false
 	}

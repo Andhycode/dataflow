@@ -11,7 +11,7 @@ func TestLoadDefaults(t *testing.T) {
 	t.Setenv("DATABASE_URL", "postgres://dataflow:pass@127.0.0.1:5432/dataflow?sslmode=disable")
 	t.Setenv("DB_MAX_CONNS", "")
 	t.Setenv("DB_MIN_CONNS", "")
-	t.Setenv("JWT_SECRET", "")
+	t.Setenv("JWT_SECRET", "0123456789abcdef0123456789abcdef")
 	t.Setenv("JWT_TTL", "")
 	t.Setenv("SHUTDOWN_TIMEOUT", "")
 
@@ -75,6 +75,72 @@ func TestLoadMissingDatabaseURL(t *testing.T) {
 
 	if _, err := Load(); err == nil {
 		t.Fatal("Load() error = nil, want error")
+	}
+}
+
+func TestLoadJWTSecretValidation(t *testing.T) {
+	validURL := "postgres://u:p@localhost:5432/db?sslmode=disable"
+
+	tests := []struct {
+		name    string
+		env     map[string]string
+		wantErr bool
+	}{
+		{
+			name: "jwt secret kurang dari 32 byte",
+			env: map[string]string{
+				"DATABASE_URL": validURL,
+				"JWT_SECRET":   "pendek",
+			},
+			wantErr: true,
+		},
+		{
+			name: "jwt secret tepat 32 byte diterima",
+			env: map[string]string{
+				"DATABASE_URL": validURL,
+				"JWT_SECRET":   "0123456789abcdef0123456789abcdef",
+			},
+			wantErr: false,
+		},
+		{
+			name: "produksi dengan jwt secret placeholder ditolak",
+			env: map[string]string{
+				"APP_ENV":      "production",
+				"DATABASE_URL": validURL,
+				"JWT_SECRET":   "ganti-dengan-secret-acak-minimal-32-byte",
+			},
+			wantErr: true,
+		},
+		{
+			name: "produksi dengan jwt secret valid diterima",
+			env: map[string]string{
+				"APP_ENV":      "production",
+				"DATABASE_URL": validURL,
+				"JWT_SECRET":   "0123456789abcdef0123456789abcdef",
+			},
+			wantErr: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("APP_ENV", "")
+			t.Setenv("HTTP_ADDR", "")
+			t.Setenv("DB_MAX_CONNS", "")
+			t.Setenv("DB_MIN_CONNS", "")
+			t.Setenv("JWT_TTL", "")
+			t.Setenv("SHUTDOWN_TIMEOUT", "")
+			for key, value := range tt.env {
+				t.Setenv(key, value)
+			}
+			_, err := Load()
+			if tt.wantErr && err == nil {
+				t.Fatal("Load() error = nil, want error")
+			}
+			if !tt.wantErr && err != nil {
+				t.Fatalf("Load() error = %v, want nil", err)
+			}
+		})
 	}
 }
 

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"strconv"
@@ -15,7 +16,11 @@ const (
 	maxAllowedDBConns      = 5
 	defaultShutdownTimeout = 10 * time.Second
 	defaultJWTTTL          = 1 * time.Hour
+	minJWTSecretBytes      = 32
 )
+
+// placeholderJWTSecret adalah nilai contoh yang tidak boleh digunakan dalam produksi.
+var placeholderJWTSecret = []byte("ganti-dengan-secret-acak-minimal-32-byte")
 
 // Config berisi konfigurasi runtime backend.
 type Config struct {
@@ -42,6 +47,14 @@ func Load() (Config, error) {
 
 	if cfg.DatabaseURL == "" {
 		return Config{}, fmt.Errorf("DATABASE_URL wajib diatur")
+	}
+
+	// Validasi JWT_SECRET: minimal panjang dan tidak boleh nilai placeholder.
+	if len(cfg.JWTSecret) < minJWTSecretBytes {
+		return Config{}, fmt.Errorf("JWT_SECRET wajib diatur minimal %d byte", minJWTSecretBytes)
+	}
+	if cfg.Env == "production" && bytes.Equal([]byte(cfg.JWTSecret), placeholderJWTSecret) {
+		return Config{}, fmt.Errorf("JWT_SECRET tidak boleh menggunakan nilai placeholder dalam produksi")
 	}
 
 	maxConns, err := intEnv("DB_MAX_CONNS", defaultDBMaxConns)

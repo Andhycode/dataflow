@@ -72,7 +72,14 @@ response API yang cepat.
   karena saturasi CPU 2 core (load average ~10, mem available ~255 MiB), jadi
   tidak dinyatakan lulus penuh; 5 VU dipakai sebagai beban valid. Tidak ada
   perubahan backend/frontend/db/data user; kredensial tidak di-commit.
-- **Belum dikerjakan:** pengerasan/deployment produksi.
+- **Stage 12 selesai (Security & Production Hardening):** rate limiting
+  login/register (10 req/menit/IP, in-memory fixed window), HTTP security
+  headers (X-Content-Type-Options, X-Frame-Options DENY, CSP, Referrer-Policy,
+  X-XSS-Protection), body size limit 1 MiB semua endpoint, validasi konfigurasi
+  production (JWT_SECRET tidak boleh placeholder di APP_ENV=production), serta
+  handler 404 JSON. Unit test middleware ditambahkan. Semua test Go dan
+  build frontend produksi lolos.
+- **Belum dikerjakan:** deployment produksi (systemd/manual).
 
 ## Kondisi Environment (dicek 2026-12-19)
 
