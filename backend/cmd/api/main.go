@@ -52,7 +52,7 @@ func run() error {
 
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           httpapi.NewRouter(pool, authService, recordsService),
+		Handler:           httpapi.NewRouterWithEnv(cfg.Env, httpapi.DefaultFrontendDistDir, pool, authService, recordsService),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      15 * time.Second,

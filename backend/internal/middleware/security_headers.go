@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 )
@@ -19,12 +20,15 @@ func SecurityHeaders() gin.HandlerFunc {
 	}
 }
 
+func IsAPIPath(path string) bool {
+	return path == "/api" || strings.HasPrefix(path, "/api/")
+}
+
 // ensureContentTypeJSON memastikan respons JSON untuk endpoint API.
 func ensureContentTypeJSON(c *gin.Context) {
-	if c.Request.URL.Path == "/healthz" {
-		return
+	if IsAPIPath(c.Request.URL.Path) {
+		c.Header("Content-Type", "application/json; charset=utf-8")
 	}
-	c.Header("Content-Type", "application/json; charset=utf-8")
 }
 
 // SecurityHeadersWithJSON menggabungkan SecurityHeaders dengan penegakan

@@ -170,11 +170,13 @@ Kode status yang dipakai: `400` validasi, `401` auth/token tidak valid,
 ## 3. Database Schema & Relasi
 
 Database: PostgreSQL 16, driver `pgx`/`pgxpool`. Migrasi berupa file SQL biasa.
-Rancangan migrasi dibagi menjadi dua file agar indeks tabel besar dapat dibuat
-**setelah** data dimuat:
+Rancangan migrasi awal dibagi menjadi dua file agar indeks tabel besar dapat
+dibuat **setelah** data dimuat; Stage 9.1 kemudian menambahkan file ketiga:
 
 - `001_init.sql`: ekstensi, tabel, constraint dasar, index unik user.
 - `002_records_indexes.sql`: seluruh indeks `records` (termasuk unik `code`).
+- `003_records_category_status_amount_index.sql`: indeks untuk filter
+  `category` + `status` dan sort `amount` (ditambahkan Stage 9.1).
 
 ### Relasi
 ```text
@@ -323,7 +325,7 @@ Direncanakan sebagai command Go `backend/cmd/seed` memakai `pgx` + `CopyFrom`
      `CopyFrom` per batch (commit per batch, ±300 batch);
    - log progres tiap 100.000 baris (bukan per baris);
    - tidak pernah menyimpan 1,5 juta baris di memori.
-3. Terapkan `002_records_indexes.sql`.
+3. Terapkan `002_records_indexes.sql`, lalu `003_records_category_status_amount_index.sql`.
 4. `VACUUM (ANALYZE) records;`
 5. Verifikasi `SELECT count(*) FROM records;` = 1.500.000 (hanya saat seeding,
    bukan di request API), cek ukuran tabel/indeks, lalu `EXPLAIN ANALYZE`.

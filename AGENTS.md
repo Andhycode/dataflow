@@ -75,10 +75,22 @@ response API yang cepat.
 - **Stage 12 selesai (Security & Production Hardening):** rate limiting
   login/register (10 req/menit/IP, in-memory fixed window), HTTP security
   headers (X-Content-Type-Options, X-Frame-Options DENY, CSP, Referrer-Policy,
-  X-XSS-Protection), body size limit 1 MiB semua endpoint, validasi konfigurasi
-  production (JWT_SECRET tidak boleh placeholder di APP_ENV=production), serta
-  handler 404 JSON. Unit test middleware ditambahkan. Semua test Go dan
-  build frontend produksi lolos.
+  X-XSS-Protection dihapus karena deprecated), body size limit 1 MiB semua
+  endpoint, validasi konfigurasi production (JWT_SECRET tidak boleh placeholder
+  di APP_ENV=production), handler 404 JSON, dan penyajian `frontend/dist`
+  oleh backend Go (same-origin). Unit test middleware ditambahkan. Semua test
+  Go dan build frontend produksi lolos.
+- **Stage 13 selesai (Final Integration Audit & Production Readiness):** audit
+  menyeluruh Stage 1–12, verifikasi end-to-end via HTTP (register, login, JWT,
+  /me, records, pagination cursor, filter, search, sorting, rate limiting,
+  security headers, body size limit, 404 JSON, static file serving, SPA
+  fallback), audit database (read-only), dokumentasi demo di
+  `docs/demo-guide.md`. Static production-only: `APP_ENV=production` plus
+  `dist/index.html`+`assets` lengkap; SPA fallback non-API, API/asset 404 JSON,
+  tanpa directory listing/traversal, dan dist tidak lengkap menghasilkan log
+  error plus JSON 404 (bukan halaman kosong). Unit test static ditambahkan.
+  Semua test Go (termasuk -race), vet, build, dan
+  frontend typecheck/lint/build lolos.
 - **Belum dikerjakan:** deployment produksi (systemd/manual).
 
 ## Kondisi Environment (dicek 2026-12-19)
@@ -127,6 +139,12 @@ Catat perubahan environment penting di bagian ini bila relevan.
   diukur aman. Utamakan keyset/cursor pagination atau count yang di-cache.
 - Semua kolom yang dipakai untuk filter/sort wajib punya indeks yang sesuai.
 - Gunakan migrasi SQL biasa (file berurutan), bukan auto-migrate diam-diam.
+- Seed memakai `SEED_DATABASE_URL` eksplisit (tanpa fallback `DATABASE_URL`);
+  default tidak truncate. `--truncate` wajib `--confirm-truncate` dan hanya
+  untuk database disposable; benchmark yang sudah penuh jangan di-seed ulang.
+- Static frontend hanya aktif di production dengan `dist/index.html` dan
+  `dist/assets` lengkap; development memakai Vite dev server. Dist tidak
+  lengkap harus log error dan tidak menyajikan halaman kosong.
 - Konfigurasi lewat environment variable. **Jangan pernah commit `.env`,
   secret JWT, atau kredensial database.**
 - JWT: secret dari env, masa berlaku pendek, validasi algoritma secara
@@ -192,7 +210,7 @@ dataflow/
 │   ├── cmd/migrate/
 │   ├── cmd/seed/     # generator 1,5 juta record (CopyFrom)
 │   ├── internal/
-│   └── migrations/   # 001_init.sql, 002_records_indexes.sql
+│   └── migrations/   # 001_init.sql, 002_records_indexes.sql, 003_records_category_status_amount_index.sql
 └── frontend/         # React + TS + Vite + Tailwind CSS
     ├── index.html    # pre-paint theme init
     └── src/

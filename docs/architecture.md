@@ -318,6 +318,8 @@ mengembalikan fokus ke tombol menu. Elemen lebar seperti grid/kartu memakai
 - Migrasi berupa file SQL berurutan di `backend/migrations/`:
   - `001_init.sql`: ekstensi `pg_trgm`, tabel, constraint, index user.
   - `002_records_indexes.sql`: indeks `records` dibuat setelah bulk load.
+  - `003_records_category_status_amount_index.sql`: indeks tambahan untuk
+    filter `category` + `status` + sort `amount` (Stage 9.1).
 - Indeks `records`: PK `id`, unique `code`, 7 btree komposit
   (`(created_at,id)`, `(amount,id)`, `(category,created_at,id)`,
   `(status,created_at,id)`, `(category,status,created_at,id)`,
@@ -395,25 +397,35 @@ melakukan pekerjaan yang tumbuh linear tanpa batas pada tiap request**.
 - Header keamanan HTTP diterapkan pada semua respons:
   `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
   `Content-Security-Policy` (default-src 'self', frame-ancestors 'none',
-  dll.), `Referrer-Policy: strict-origin-when-cross-origin`,
-  dan `X-XSS-Protection: 1; mode=block`.
+  dll.), dan `Referrer-Policy: strict-origin-when-cross-origin`.
+  `X-XSS-Protection` tidak dikirim karena sudah deprecated.
 - Body size request dibatasi 1 MiB pada semua endpoint untuk mencegah
   payload besar (DoS).
 - Konfigurasi production gagal secara aman jika `APP_ENV=production` dan
   `JWT_SECRET` menggunakan nilai placeholder dari `.env.example`.
-- Endpoint yang tidak dikenali mengembalikan JSON 404 (`NOT_FOUND`) tanpa
-  HTML default Gin.
+- Pada production, path `/api...` dan `/assets/*` yang tidak ditemukan
+  mengembalikan JSON 404 (`NOT_FOUND`); path non-API non-asset fallback ke
+  `index.html` untuk SPA. Path ber-extensi aset atau referensi `..` tidak
+  disajikan sebagai halaman SPA. Development tidak memasang route static;
+  Vite dev server yang menangani frontend.
+- Static frontend hanya dipasang ketika `APP_ENV=production` dan
+  `dist/index.html` serta `dist/assets` tersedia. Jika tidak, backend mencatat
+  `DATAFLOW ERROR`, menonaktifkan static, dan mengembalikan JSON 404 untuk
+  SPA/assets (bukan halaman kosong); API tetap berjalan. Directory listing
+  dimatikan dan path traversal/`..` ditolak.
 
 ## 7. Deployment Native (Rencana)
 
-- **Database:** PostgreSQL 16 dengan migrasi SQL `001_init.sql` dan
-  `002_records_indexes.sql`; kredensial lokal hanya lewat env dan tidak
-  di-commit.
+- **Database:** PostgreSQL 16 dengan migrasi SQL `001_init.sql`,
+  `002_records_indexes.sql`, dan `003_records_category_status_amount_index.sql`;
+  kredensial lokal hanya lewat env dan tidak di-commit.
 - **Backend:** build `go build`, jalankan sebagai service systemd atau proses
-  manual; konfigurasi via env file dengan permission terbatas.
+  manual; konfigurasi via env file dengan permission terbatas. Untuk static
+  SPA, `APP_ENV=production` dan `frontend/dist` lengkap wajib tersedia; jika
+  tidak, backend log error dan static non-aktif (API tetap jalan).
 - **Frontend:** `npm run build`, hasil `dist/` disajikan oleh backend Go
-  (same-origin). Dev memakai Vite dev server dengan proxy `/api` dan
-  `/healthz` ke backend Go.
+  (same-origin) hanya di production. Dev memakai Vite dev server dengan proxy
+  `/api` dan `/healthz` ke backend Go.
 - **Tanpa Docker.** Tidak ada dependency container.
 
 ## 8. Keputusan MVP & Hal yang Ditunda

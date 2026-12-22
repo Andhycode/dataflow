@@ -68,11 +68,22 @@ Rancangan teknis MVP dan database: `docs/mvp-design.md`.
   perubahan backend/frontend/db/data user; kredensial tidak di-commit.
 - **Stage 12 selesai (Security & Production Hardening):** rate limiting
   login/register (10 req/menit/IP, in-memory fixed window), HTTP security
-  headers (X-Content-Type-Options, X-Frame-Options DENY, CSP, Referrer-Policy,
-  X-XSS-Protection), body size limit 1 MiB semua endpoint, validasi konfigurasi
-  production (JWT_SECRET tidak boleh placeholder di APP_ENV=production), serta
-  handler 404 JSON. Unit test middleware ditambahkan. Semua test Go dan
-  build frontend produksi lolos.
+  headers (X-Content-Type-Options, X-Frame-Options DENY, CSP, Referrer-Policy;
+  X-XSS-Protection dihapus karena deprecated), body size limit 1 MiB semua
+  endpoint, validasi konfigurasi production (JWT_SECRET tidak boleh placeholder
+  di APP_ENV=production), serta handler 404 JSON. Unit test middleware
+  ditambahkan. Semua test Go dan build frontend produksi lolos.
+- **Stage 13 selesai (Final Integration Audit & Production Readiness):** audit
+  menyeluruh Stage 1–12, verifikasi end-to-end via HTTP (register, login, JWT,
+  /me, records, pagination cursor, filter, search, sorting, rate limiting,
+  security headers, body size limit, 404 JSON, static file serving, SPA
+  fallback), audit database (read-only), dokumentasi demo di
+  `docs/demo-guide.md`. Static production-only: `APP_ENV=production` plus
+  `dist/index.html`+`assets` lengkap; SPA fallback non-API, API/asset 404 JSON,
+  tanpa directory listing/traversal, dan dist tidak lengkap menghasilkan log
+  error plus JSON 404 (bukan halaman kosong). Unit test static ditambahkan.
+  Semua test Go (termasuk -race), vet, build, dan
+  frontend typecheck/lint/build lolos.
 - **Belum dikerjakan:** deployment produksi (systemd/manual).
 
 ## Fase 0 — Fondasi & Persiapan (selesai)
