@@ -1,7 +1,7 @@
 # Panduan Demo DataFlow
 
 Dokumen ini berisi langkah-langkah untuk mendemonstrasikan aplikasi DataFlow,
-termasuk siapakan, urutan demo, endpoint utama, dan troubleshooting.
+termasuk persiapan, urutan demo, endpoint utama, dan troubleshooting.
 
 Tidak ada password, JWT, atau secret yang dicantumkan di dokumen ini.
 
@@ -23,7 +23,8 @@ sudo systemctl status postgresql --no-pager
 Jika cluster tidak memakai systemd, gunakan `pg_ctlcluster 16 main start`.
 
 ### Konfigurasi Environment
-Salin contoh environment dan isi nilai yang sesuai (jangan commit):
+Dari repository root, salin contoh environment dan isi nilai yang sesuai
+(jangan commit):
 
 ```bash
 cd backend
@@ -42,14 +43,13 @@ Isi `.env` dengan:
   tanpa akun atau password default. Registrasi publik selalu `viewer`.
   Kosongkan setelah bootstrap selesai lalu restart kembali.
 
-`SEED_DATABASE_URL` dipakai hanya oleh `cmd/seed`; karena command seed tidak
-memuat `.env`, export/set nilai ini di shell saat menjalankan seed. Tidak ada
-fallback ke `DATABASE_URL`.
-
-`cmd/api` dan `cmd/migrate` memuat `.env`; `cmd/seed` tidak, jadi export
-`SEED_DATABASE_URL` di shell saat menjalankan seed. Environment dari shell
-utamakan di atas isi `.env`. Jangan commit `.env` atau kredensial; gunakan
-permission `600` dan secret manager bila diperlukan.
+`cmd/api` dan `cmd/migrate` memuat `.env` dari current working directory
+(`backend/.env` bila dijalankan dari `backend/`); `cmd/seed` tidak memuat `.env`
+dan hanya memakai `SEED_DATABASE_URL` eksplisit tanpa fallback ke
+`DATABASE_URL`.
+Export `SEED_DATABASE_URL` di shell saat menjalankan seed. Environment dari
+shell diutamakan di atas isi `.env`. Jangan commit `.env` atau kredensial;
+gunakan permission `600` dan secret manager bila diperlukan.
 
 ### Migration dan Database
 Jalankan migrasi SQL pada database yang kosong/baru. Runner menerapkan
@@ -60,8 +60,9 @@ di `schema_migrations`, sehingga run ulang tidak menerapkan ulang migrasi yang
 sudah ada. Pada database yang sudah berisi user, migrasi `004` menambahkan role
 default `viewer` untuk semua user lama.
 
+Dari `backend/` (setelah langkah konfigurasi environment):
+
 ```bash
-cd backend
 go run ./cmd/migrate
 ```
 
@@ -71,15 +72,21 @@ jalankan backend.
 
 ### Seed Data (1,5 Juta Record)
 Generator data tersedia sebagai command Go. Seed **memakai `SEED_DATABASE_URL`
-eksplisit** dan tidak memakai fallback `DATABASE_URL`. Secara default seed
-tidak menghapus data; menjalankannya kembali pada database yang sudah berisi
-akan menambah 1,5 juta record lagi (duplikat). `--truncate` hanya boleh dipakai
-pada database sementara/disposable dan wajib diikuti
-`--confirm-truncate` karena data lama akan hilang.
+eksplisit** dan tidak memakai fallback `DATABASE_URL`. Sebelum memasukkan data,
+seed memeriksa tabel/kolom/constraint `records` dan isi tabel. Jika `records`
+sudah berisi data dan `--truncate` tidak diberikan, seed **gagal dengan error**
+dan meminta `--truncate --confirm-truncate`; seed tidak menambah baris duplikat
+secara diam-diam. `--truncate` hanya boleh dipakai pada database
+sementara/disposable karena menjalankan `TRUNCATE records RESTART IDENTITY`
+dan menghapus data lama. Seed juga tidak membuat indeks atau menjalankan
+`VACUUM`; jalankan migrasi terlebih dahulu.
+
+Contoh berikut menargetkan database development `dataflow_dev` atau database
+disposable; ganti kredensialnya. Jangan arahkan `SEED_DATABASE_URL` ke
+`dataflow_benchmark`. Masih dari `backend/`:
 
 ```bash
-cd backend
-export SEED_DATABASE_URL='postgres://user:CHANGE-ME@127.0.0.1:5432/dataflow_benchmark'
+export SEED_DATABASE_URL='postgres://user:CHANGE-ME@127.0.0.1:5432/dataflow_dev?sslmode=disable'
 go run ./cmd/seed
 ```
 
@@ -88,10 +95,11 @@ Jangan jalankan ulang seed atau `--truncate` di database tersebut. Catat waktu
 dan RAM yang terpakai proses seeding (sudah teruji dengan RAM terbatas).
 
 ### Build Frontend
-Build frontend sebelum menjalankan backend mode produksi:
+Build frontend sebelum menjalankan backend mode produksi. Dari `backend/`,
+pindah ke `frontend/`:
 
 ```bash
-cd frontend
+cd ../frontend
 npm ci
 npm run build
 ```
@@ -102,8 +110,10 @@ dev server yang menangani frontend.
 
 ### Jalankan Backend
 #### Development
+Dari `frontend/` setelah build, kembali ke direktori backend:
+
 ```bash
-cd backend
+cd ../backend
 go run ./cmd/api
 ```
 
@@ -113,11 +123,12 @@ Vite dev server (mis. `npm run dev` di `frontend/`) yang mem-proxy `/api` dan
 `frontend/dist`; `/` di backend akan mengembalikan JSON 404 secara sadar.
 
 #### Production (static same-origin)
-Build frontend di atas, lalu jalankan dari direktori `backend/` karena path
-default dist adalah `../frontend/dist` relatif terhadap working directory:
+Dari `backend/`, build ulang frontend lalu jalankan backend dari direktori
+`backend/` karena path default dist adalah `../frontend/dist` relatif terhadap
+working directory:
 
 ```bash
-cd frontend
+cd ../frontend
 npm run build
 
 cd ../backend
@@ -163,8 +174,16 @@ satu jendela menit sebelum mencoba lagi.
 1. Setelah login, `/app` menampilkan Dashboard: kartu Total records, Aktif,
    Nonaktif, Menunggu; distribusi status (donut SVG); distribusi kategori
    (bar); dan 5 record terbaru yang diambil dari `GET /api/v1/dashboard`.
-   Statistik agregat dapat berasal dari cache in-memory maksimal 5 menit,
-   sedangkan 5 record terbaru selalu dibaca langsung dari database.
+   Statistik agregat dihitung sekali dengan query `GROUP BY category, status`
+   dan disimpan di cache in-memory per proses selama 5 menit; 5 record terbaru
+   selalu dibaca langsung dari database. Saat API start, prewarm dashboard
+   berjalan di background dengan timeout 20 detik dan tidak memblokir startup;
+   shutdown menunggu goroutine prewarm selesai. Query agregat memakai
+   single-flight, dan setelah TTL habis request bersamaan saat refresh dapat
+   menerima statistik terakhir yang tersimpan (stale-while-revalidate).
+   Request cold pertama tetap mahal: pada hardware uji agregasi dashboard cold
+   dapat memakan sekitar 9–15 detik; handler memakai timeout 15 detik dan
+   client dashboard 25 detik.
 2. Buka menu **Records** di sidebar (atau menu mobile) untuk masuk ke
    `/records`.
 3. Tabel menampilkan 6 kolom: Kode, Nama, Kategori, Status, Nominal, Tanggal dibuat.
@@ -176,9 +195,12 @@ satu jendela menit sebelum mencoba lagi.
    Records.
 
 ### C. Pencarian (Search)
-1. Ketik kata kunci di kolom pencarian (minimal 3 karakter)
+1. Ketik kata kunci di kolom pencarian (minimal 3 karakter). Pencarian
+   mencocokkan kode record secara exact atau substring nama secara
+   case-insensitive.
 2. Tunggu debounce 350 ms — hasil pencarian otomatis diperbarui
-3. Coba mencari nama yang ada dan yang tidak ada (empty state dengan tombol reset)
+3. Coba mencari nama yang ada dan yang tidak ada (empty state dengan tombol
+   reset), lalu coba kode exact misalnya `REC-0000001` atau `REC-0750000`.
 
 ### D. Filter
 1. Pilih Kategori dari dropdown (8 opsi)
@@ -246,7 +268,7 @@ Parameter `/api/v1/records`:
 - `cursor` — untuk halaman berikutnya
 - `category` — filter kategori
 - `status` — filter status
-- `q` — pencarian nama (3–100 karakter)
+- `q` — kode exact atau substring nama, case-insensitive (3–100 karakter)
 - `sort` — `created_at` atau `amount`
 - `order` — `asc` atau `desc`
 
@@ -288,13 +310,13 @@ Hasil benchmark k6 sudah terdokumentasi di `docs/benchmark-load.md`:
 - **Load 5 VU:** records p95 18,75 ms, 0 error, ~204 req/s
 - **Load 10 VU:** records p95 48,78 ms, endpoint list tetap memenuhi target <3 detik, tetapi login p95 2,06 s karena saturasi CPU 2 core
 
-Untuk menjalankan ulang benchmark (jangan pada beban produksi):
+Untuk menjalankan ulang benchmark (jangan pada beban produksi), jalankan dari
+repository root (kembali dengan `cd ..` bila sedang berada di subdirektori):
 
 ```bash
-cd /home/kazerou/Projects/dataflow
 export BASE_URL=http://127.0.0.1:8080
-export EMAIL=<email-akun-pengujian>
-export PASSWORD=<password-akun-pengujian>
+export EMAIL="<email-akun-pengujian>"
+export PASSWORD="<password-akun-pengujian>"
 ./testing/k6/run.sh smoke
 ./testing/k6/run.sh load5
 ```
@@ -310,9 +332,17 @@ saturasi CPU 2 core (login p95 2,06 s dan 5 error transient), meski p95 list
 48,78 ms. Jangan menjalankan load10 pada mesin 2 core; hentikan bila load
 average/menurun drastis. 5 VU adalah beban valid pada lingkungan ini.
 
+Catatan limitasi cold-cache: pengukuran lanjutan pada hardware uji mencatat
+search records saat warm sekitar 116 ms, tetapi search dengan cache disk
+dingin sekitar 6,2 detik (belum memenuhi target 3 detik). Agregasi dashboard
+cold sekitar 9–15 detik;
+prewarm startup, cache 5 menit, single-flight, dan stale-while-revalidate
+membantu request berikutnya. Target p95 < 3 detik hanya berlaku untuk hasil
+pengujian list yang tercatat, bukan jaminan untuk semua kondisi cache.
+
 ## 6. Troubleshooting Sederhana
 
-| Masalah | Kemungkinan Penyeksi | Solusi |
+| Masalah | Kemungkinan Penyebab | Solusi |
 |---------|---------------------|--------|
 | Backend tidak bisa start | DATABASE_URL salah atau DB tidak hidup | Periksa `.env` dan `systemctl status postgresql` |
 | Health check 503 | Database tidak tersedia | Nyalakan PostgreSQL, periksa koneksi |
@@ -322,7 +352,7 @@ average/menurun drastis. 5 VU adalah beban valid pada lingkungan ini.
 | SPA/frontend 404 JSON di production | `frontend/dist` tidak ada/tidak lengkap atau `APP_ENV` bukan production | Cek log `DATAFLOW ERROR`, jalankan `npm run build`, pastikan `index.html`+`assets`, `APP_ENV=production`, jalankan dari `backend/` |
 | `/` 404 JSON di development | Static memang hanya production | Gunakan Vite dev server, atau jalankan production dengan dist lengkap |
 | Seed gagal "SEED_DATABASE_URL wajib" | Seed tidak memakai fallback `DATABASE_URL` | Set/export `SEED_DATABASE_URL` untuk command seed |
-| Seed menambah record duplikat | Default tidak truncate | Jangan re-run di benchmark; gunakan DB fresh atau `--truncate --confirm-truncate` pada DB disposable |
+| Seed gagal karena `records` sudah berisi data | Default tidak truncate dan seed menolak data existing | Jangan re-run di benchmark; gunakan DB fresh atau `--truncate --confirm-truncate` pada DB disposable |
 | Migration gagal `gin_trgm_ops` | `001_init.sql`/`pg_trgm` belum terpasang atau DB tidak bersih | Jalankan migrasi dari 001 pada DB baru; 003 bergantung 002, 004 bergantung 001 |
 | Frontend tidak muncul (produksi) | `frontend/dist` tidak ada | Jalankan `npm run build` di `frontend/`, lalu periksa log dan jalankan ulang backend |
 | Rate limit 429 | Terlalu banyak request login/register dari IP yang sama | Tunggu hingga jendela 1 menit habis; `GET /api/v1/auth/me` tidak terkena limiter ini |
@@ -340,7 +370,7 @@ average/menurun drastis. 5 VU adalah beban valid pada lingkungan ini.
 - Rate limiting: 10 request per menit per IP pada login/register (`/me` tidak dibatasi)
 - `Cache-Control: no-store` pada `/api/v1/auth/*` dan `/api/v1/users*`
 - Security headers: CSP, X-Frame-Options DENY, X-Content-Type-Options, Referrer-Policy
-- Body size limit: 1 MiB pada semua endpoint
+- Body size limit: 1 MiB pada semua endpoint, dengan batas 4 KiB pada handler JSON auth
 - Static frontend hanya aktif di production dengan `dist/index.html` dan
   `dist/assets` lengkap; development memakai Vite dev server. Dist tidak
   lengkap membuat backend log error dan mengembalikan JSON 404 untuk SPA/assets

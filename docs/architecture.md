@@ -1,10 +1,10 @@
 # Arsitektur DataFlow
 
 Status: **backend Stage 1–5, frontend Stage 6–9, pengerasan Stage 11–13,
-RBAC Stage 14, serta redesign dark-only dan dashboard Stage 15 sudah
-diimplementasikan**. Deployment produksi native masih tersisa. Detail
-keputusan MVP, skema database, indeks, endpoint, dan RBAC ada di
-`docs/mvp-design.md`.
+RBAC Stage 14, serta redesign dark-only dan dashboard Stage 15–15.1 sudah
+diimplementasikan**. Deployment produksi native (systemd/manual) masih
+tersisa. Detail keputusan MVP, skema database, indeks, endpoint, dan RBAC ada
+di `docs/mvp-design.md`.
 
 ## 1. Tujuan dan Batasan
 
@@ -74,7 +74,9 @@ keputusan MVP, skema database, indeks, endpoint, dan RBAC ada di
   dihapus), menambahkan overview **Dashboard** di `/app` berbasis
   `GET /api/v1/dashboard` dengan chart SVG/CSS tanpa library chart, serta
   memoles Records/Users dengan kartu mobile (`<768px`) dan tabel desktop
-  (`≥768px`) (lihat bagian Stage 15).
+  (`≥768px`) (lihat bagian Stage 15). Stage 15.1 menambahkan timeout client
+  dashboard 25 detik, single-flight cache yang menghormati cancellation,
+  normalisasi slice, dan perbaikan kontras/test.
 - Development: Vite mem-proxy `/api` dan `/healthz` ke backend Go. Target
   proxy diatur lewat `DEV_PROXY_TARGET` (default `http://127.0.0.1:8080`).
 - `VITE_API_BASE_URL` opsional berisi **origin** backend (skema + host + port,
@@ -404,6 +406,17 @@ mengembalikan fokus ke tombol menu. Elemen lebar seperti grid/kartu memakai
   memakai ulang hasil gagal/dibatalkan. Hasil sukses di-cache sebagai salinan
   defensif; query gagal atau context selesai tidak mengisi cache. Tidak ada
   Redis/worker/materialized view/tabel baru.
+- Setelah TTL kedaluwarsa, permintaan pertama memicu flight refresh dan
+  menunggu hasil baru. Request bersamaan yang datang selama flight aktif dan
+  sudah memiliki hasil sukses terakhir segera menerima salinan statistik lama
+  (stale-while-revalidate) alih-alih menunggu query penuh. Ini berarti
+  statistik yang dikembalikan dapat sedikit tertinggal sampai refresh selesai,
+  tetapi request tidak menumpuk di belakang agregasi dan tetap menghormati
+  cancellation/deadline.
+- Saat API start, `cmd/api` menjalankan prewarm `Dashboard` di background
+  dengan context timeout 20 detik. Prewarm tidak memblokir startup; shutdown
+  memakai `sync.WaitGroup` untuk menunggu goroutine prewarm selesai sebelum
+  `pool.Close()`. Kegagalan prewarm hanya dicatat di log.
 - `recent_records` selalu dibaca live dari database lewat `Service.List`
   (`ORDER BY created_at DESC, id DESC LIMIT 5`) sehingga memakai indeks
   `records_created_at_id_idx`; tidak ikut di-cache.
@@ -411,15 +424,18 @@ mengembalikan fokus ke tombol menu. Elemen lebar seperti grid/kartu memakai
   pertama saat cache disk dingin bisa lama; handler records tetap 3 detik.
   Client dashboard memberi timeout per-request 25 detik
   (`DASHBOARD_TIMEOUT_MS`) tanpa menaikkan timeout global `apiClient` 10 detik.
-  Error timeout (`ECONNABORTED`/`ETIMEDOUT`) dan pembatalan (`ERR_CANCELED`)
-  dinormalisasi menjadi kode `TIMEOUT`/`CANCELED`.
+  HTTP server memakai `WriteTimeout` 15 detik, sejalan dengan batas handler
+  dashboard. Error timeout (`ECONNABORTED`/`ETIMEDOUT`) dan pembatalan
+  (`ERR_CANCELED`) dinormalisasi menjadi kode `TIMEOUT`/`CANCELED`.
 - Bukti ukur read-only pada `dataflow_benchmark` (1.500.000 record,
   `EXPLAIN (ANALYZE, BUFFERS, TIMING)`):
   - Agregasi `GROUP BY category, status`: Parallel Seq Scan + HashAggregate,
     cache disk hangat **2.968 ms**; kondisi cache disk dingin **8.973 ms**
     (18.963 buffer read). Rencana alternatif index-only scan dengan
     `enable_seqscan=off` justru **8.464 ms** (CPU acak lebih tinggi), sehingga
-    rencana seq scan dipertahankan.
+    rencana seq scan dipertahankan. Pada hardware pengujian, agregasi
+    dashboard cold secara umum dapat memakan sekitar **9–15 detik**;
+    prewarm startup dan cache mengurangi biaya request berulang.
   - Query 5 record terbaru: Index Scan `records_created_at_id_idx`,
     **0.340 ms** (8 buffer hit).
   - Konsekuensi: request pertama setelah proses start/cache kedaluwarsa dapat
@@ -473,12 +489,16 @@ mengembalikan fokus ke tombol menu. Elemen lebar seperti grid/kartu memakai
 - Struktur ringan: `cmd/api` untuk entrypoint, `internal/` untuk handler,
   service, repository, middleware, config.
 - Satu proses API. Tanpa worker terpisah; generator data dijalankan sebagai
-  command offline `cmd/seed`.
+  command offline `cmd/seed`. Satu-satunya pekerjaan background adalah prewarm
+  cache dashboard saat startup (timeout 20 detik, ditunggu WaitGroup saat
+  shutdown sebelum pool ditutup).
 - Middleware dasar: recovery, logging, autentikasi JWT yang memuat user/role
   dari DB, otorisasi role, rate limiting auth, security headers, dan body
   limit. CORS tidak diperlukan karena dev memakai proxy Vite (`/api`,
   `/healthz`) dan produksi same-origin.
 - Handler tipis: parsing/validasi input → service → repository → response JSON.
+- HTTP server memakai `ReadHeaderTimeout` 5 detik, `ReadTimeout` 10 detik,
+  `WriteTimeout` 15 detik, dan `IdleTimeout` 60 detik.
 - Menyajikan file statis frontend hasil build pada mode produksi.
 
 ### Database (PostgreSQL 16 + pgx)
@@ -494,15 +514,17 @@ mengembalikan fokus ke tombol menu. Elemen lebar seperti grid/kartu memakai
     dummy bersama yang read-only.
 - Migrasi berupa file SQL berurutan di `backend/migrations/`:
   - `001_init.sql`: ekstensi `pg_trgm`, tabel, constraint, index user.
-  - `002_records_indexes.sql`: indeks `records` dibuat setelah bulk load.
+  - `002_records_indexes.sql`: indeks `records` (code unik, komposit, GIN
+    trigram). Seluruh migrasi diterapkan oleh `cmd/migrate`; `cmd/seed` tidak
+    membuat indeks dan tidak menjalankan `VACUUM`.
   - `003_records_category_status_amount_index.sql`: indeks tambahan untuk
     filter `category` + `status` + sort `amount` (Stage 9.1).
   - `004_users_rbac.sql`: kolom `users.role` + constraint
     `users_role_valid` (Stage 14).
-- Indeks `records`: PK `id`, unique `code`, 7 btree komposit
+- Indeks `records`: PK `id`, 1 unique btree `code`, **6 btree komposit**
   (`(created_at,id)`, `(amount,id)`, `(category,created_at,id)`,
   `(status,created_at,id)`, `(category,status,created_at,id)`,
-  `(category,status,amount,id)`), dan GIN trigram pada `name`.
+  `(category,status,amount,id)`), dan 1 GIN trigram pada `name`.
   Indeks `(category,status,amount,id)` ditambahkan di Stage 9.1 untuk
   mendukung kombinasi filter `category` + `status` + sort `amount`
   (lihat `docs/mvp-design.md` dan `docs/roadmap.md`).
@@ -518,8 +540,8 @@ Contoh: mengambil daftar record dengan pencarian, filter, dan sort.
    role terbaru dari database berdasarkan `sub`, lalu menyimpan keduanya di
    context; `requireRole` memeriksa role sebelum handler dijalankan.
 3. Handler memvalidasi parameter: `limit` 1–100, `q` 3–100 karakter, whitelist
-   `category`/`status`/`sort`/`order`, serta cursor (base64url, maks 512 byte,
-   cocok dengan sort/order).
+   `category`/`status`/`sort`/`order`, serta cursor versi 2 (base64url, maks
+   512 byte, cocok dengan sort/order dan hash konteks `category`/`status`/`q`).
 4. Repository menyusun query parameterized dari fragmen SQL konstan dan
    mengambil `limit + 1` baris dengan keyset predicate
    `(sort_col, id) < atau > (cursor_value, cursor_id)`.
@@ -538,13 +560,20 @@ melakukan pekerjaan yang tumbuh linear tanpa batas pada tiap request**.
   Tambah/ubah indeks hanya berdasarkan `EXPLAIN (ANALYZE, BUFFERS)` dan k6.
 - **Tanpa COUNT penuh per request.** Respons memakai `has_more` dan
   `next_cursor`.
-- **Search via trigram**: `name ILIKE '%q%'` (min 3 karakter) memakai GIN
-  `gin_trgm_ops`; input di-escape dan dikirim sebagai parameter.
+- **Search kode exact atau nama**: `code = $q` (unique index
+  `records_code_uidx`) **atau** `name ILIKE '%q%'` (min 3 karakter, GIN
+  `gin_trgm_ops`); kedua cabang digabung dengan `UNION`, input di-escape dan
+  dikirim sebagai parameter. Pada pengukuran lanjutan, search warm terukur
+  sekitar 116 ms pada hardware uji; search dengan cache disk dingin sekitar 6,2
+  detik (di luar target 3 detik).
 - **Proyeksi kolom**: pilih kolom eksplisit, tanpa `SELECT *`.
 - **Generator efisien**: command Go streaming, batch 5.000 baris via
   `pgx.CopyFrom`, commit per batch, tanpa menyimpan 1,5 juta baris di memori.
-  Indeks sekunder `records` dibuat setelah data selesai dimuat, lalu
-  `VACUUM (ANALYZE) records`.
+  `cmd/seed` memeriksa skema dan menolak tabel yang sudah berisi tanpa
+  `--truncate --confirm-truncate`; `cmd/migrate` menerapkan seluruh migrasi
+  termasuk indeks sebelum seed, dan `cmd/seed` tidak membuat indeks atau
+  menjalankan `VACUUM`. Rancangan awal membuat indeks setelah bulk load;
+  perilaku CLI aktual dijelaskan di `docs/mvp-design.md`.
 - **Payload dibatasi.** Maks 100 record per respons (kompresi ditunda sampai
   terukur perlu).
 - **Pool database kecil** (`MaxConns=5`, maksimal 5) dan query memakai context
@@ -597,7 +626,7 @@ melakukan pekerjaan yang tumbuh linear tanpa batas pada tiap request**.
   dll.), dan `Referrer-Policy: strict-origin-when-cross-origin`.
   `X-XSS-Protection` tidak dikirim karena sudah deprecated.
 - Body size request dibatasi 1 MiB pada semua endpoint untuk mencegah
-  payload besar (DoS).
+  payload besar (DoS); handler JSON autentikasi menambahkan batas 4 KiB.
 - Konfigurasi production gagal secara aman jika `APP_ENV=production` dan
   `JWT_SECRET` menggunakan nilai placeholder dari `.env.example`.
 - Pada production, path `/api...` dan `/assets/*` yang tidak ditemukan
@@ -640,14 +669,18 @@ Sudah diputuskan (detail di `docs/mvp-design.md`):
   RBAC admin-only untuk list user dan ubah role.
 - Role `admin`/`operator`/`viewer` per user dari database; semua role membaca
   records; manajemen user hanya admin; admin terakhir dilindungi.
-- Keyset pagination tanpa total count; search trigram nama; filter
-  kategori/status; sort `created_at`/`amount`.
+- Keyset pagination tanpa total count; search kode exact atau substring nama;
+  filter kategori/status; sort `created_at`/`amount`.
 - JWT HS256 1 jam di `sessionStorage`; frontend produksi disajikan backend Go.
-- Generator Go streaming + `pgx.CopyFrom`; indeks sekunder dibuat setelah load.
+- Generator Go streaming + `pgx.CopyFrom`; migrasi diterapkan lebih dulu oleh
+  `cmd/migrate` (termasuk indeks), dan `cmd/seed` hanya memuat data bertahap
+  tanpa membuat indeks atau menjalankan `VACUUM`.
 
 Ditunda sampai ada kebutuhan/hasil ukur:
 - Multi-dataset dan kepemilikan per user.
-- Refresh token/cookie HttpOnly + CSRF, rate limiting canggih.
+- Refresh token/cookie HttpOnly + CSRF, rate limiting canggih di luar
+  fixed-window in-memory untuk login/register.
 - CRUD/import/export record.
-- Indeks tambahan untuk kombinasi `sort=amount` + filter/search.
+- Indeks tambahan untuk kombinasi `sort=amount` + filter/search di luar
+  `category` + `status` + `amount` yang sudah diindeks (migration `003`).
 - Total count, kompresi gzip, virtualisasi baris frontend.

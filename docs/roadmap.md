@@ -18,9 +18,10 @@ Rancangan teknis MVP dan database: `docs/mvp-design.md`.
   TanStack Query untuk health check, serta proxy Vite `/api` dan `/healthz` ke
   backend Go.
 - **Frontend Stage 7 selesai:** design system Tailwind CSS v4 (token warna
-  semantik light/dark, skala tipografi, spacing, radius, shadow, focus ring),
-  komponen dasar reusable, layout responsif dengan sidebar desktop dan menu
-  mobile/tablet, serta halaman foundation sebagai galeri komponen. Detail di
+  semantik light/dark saat itu, skala tipografi, spacing, radius, shadow,
+  focus ring), komponen dasar reusable, layout responsif dengan sidebar
+  desktop dan menu mobile/tablet, serta halaman foundation sebagai galeri
+  komponen. Sejak Stage 15 frontend dark-only. Detail di
   `docs/architecture.md` bagian Design System.
 - **Frontend Stage 7.1 selesai (Accessibility & UI Polish):** kontras
   placeholder dan border kontrol, offset skip link, hint/error input, reset
@@ -102,7 +103,7 @@ Rancangan teknis MVP dan database: `docs/mvp-design.md`.
   self-demotion. Records/Users memakai kartu mobile `<768px` dan tabel desktop
   `≥768px`. Handler dashboard memakai query `GROUP BY category, status` +
   cache in-memory TTL 5 menit, recent live via indeks `created_at`, timeout 15
-  detik (bukti EXPLAIN ANALYZE: agregat hangat 2,968 s / disk dingin 8,973 s,
+  detik (bukti EXPLAIN ANALYZE: agregat hangat 2,968 ms / disk dingin 8,973 ms,
   recent 0,340 ms). Audit browser 375/640/768/1024/1440 px lolos tanpa overflow
   horizontal; test Go, typecheck, lint, dan build frontend lolos.
 - **Stage 15.1 selesai (Dashboard Audit Fixes):** timeout dashboard client 25
@@ -114,6 +115,16 @@ Rancangan teknis MVP dan database: `docs/mvp-design.md`.
   warna dekoratif memakai token semantik; test service/handler dan test
   frontend timeout ditambahkan. Semua verifikasi Go (termasuk `-race`) dan
   frontend lolos.
+- **Limitasi performa terukur (2026-12-23):** dataset 1,5 juta record pada
+  hardware uji (2 core, ±3,2 GiB RAM). Pengukuran lanjutan search records warm
+  sekitar 116 ms, tetapi search dengan cache disk dingin sekitar 6,2 detik
+  sehingga **tidak memenuhi target 3 detik** untuk kondisi cold-cache.
+  Agregasi dashboard cold sekitar 9–15 detik; dashboard memakai cache
+  in-memory 5 menit, prewarm
+  startup background dengan timeout 20 detik (ditunggu WaitGroup saat
+  shutdown), single-flight, dan stale-while-revalidate untuk request bersamaan
+  saat refresh. Target p95 < 3 detik hanya berlaku pada hasil pengujian list
+  yang tercatat, bukan jaminan semua kondisi cache/beban.
 - **Belum dikerjakan:** deployment produksi (systemd/manual).
 
 ## Fase 0 — Fondasi & Persiapan (selesai)
@@ -139,7 +150,9 @@ database dev siap dipakai.
 - [x] Migrasi SQL `001_init.sql`: ekstensi `pg_trgm`, tabel `users` dan
       `records`, constraint (tanpa indeks sekunder `records`).
 - [x] Migrasi SQL `002_records_indexes.sql`: unique `code`, 5 indeks btree
-      komposit, GIN trigram `name` (diterapkan setelah seed).
+      komposit, GIN trigram `name`; seluruh migrasi `001`–`004` diterapkan
+      lewat `cmd/migrate` sebelum seed (rancangan awal membuat indeks setelah
+      seed sudah tidak berlaku).
 - [x] `GET /healthz`, middleware logging, dan test dasar `go test`.
 
 **Kriteria selesai:** server berjalan lokal, health check OK, koneksi DB
@@ -161,8 +174,7 @@ menerima dengan token yang benar; password tidak pernah tersimpan plaintext.
       baris via `pgx.CopyFrom`, commit per batch, log progres tiap 100.000.
 - [x] `--truncate` (`TRUNCATE records RESTART IDENTITY`) untuk mengulang bila
       seeding terputus.
-- [x] Terapkan `001_init.sql` → jalankan generator → terapkan
-      `002_records_indexes.sql` → `VACUUM (ANALYZE) records`.
+- [x] Skema dan indeks diterapkan lewat `cmd/migrate` (`001_init.sql`–`003_records_category_status_amount_index.sql`), lalu generator mengisi data bertahap via `CopyFrom`; `cmd/seed` tidak membuat indeks dan tidak menjalankan `VACUUM`. Catatan historis: rancangan awal membuat indeks setelah bulk load dan menjalankan `VACUUM (ANALYZE) records` manual.
 - [x] Verifikasi `count(*) = 1.500.000`, ukuran tabel/indeks, dan waktu/RSS
       proses seeding.
 
@@ -173,16 +185,18 @@ memori).
 ## Fase 4 — Query API Berperforma
 - [x] `GET /api/v1/records` (Bearer): keyset/cursor pagination, `limit` 1–100,
       tanpa `total`/`COUNT(*)` per request.
-- [x] Search `q` (3–100 karakter, `name ILIKE ...` ter-escape) memakai GIN
-      trigram.
+- [x] Search `q` (3–100 karakter): exact `code` atau substring `name`
+      case-insensitive (ter-escape) digabung dengan `UNION`; cabang kode
+      memakai unique index dan cabang nama memakai GIN trigram.
 - [x] Filter `category`/`status` dan sort `created_at`/`amount` (asc/desc)
       dengan whitelist + fragmen SQL konstan dan argumen parameterized.
-- [x] Validasi cursor (sort/order cocok, base64url, maks 512 byte) dan format
-      error JSON konsisten.
+- [x] Validasi cursor versi 2 (base64url, maks 512 byte, sort/order cocok,
+      hash konteks `category`/`status`/`q` cocok) dan format error JSON
+      konsisten.
 - [x] `EXPLAIN (ANALYZE, BUFFERS)` untuk query default, halaman dalam, filter,
       search, sort amount, dan kombinasi filter + sort amount.
-- [ ] Ukur waktu respons end-to-end endpoint pada data 1,5 juta record;
-      validasi beban via k6 dilakukan pada Fase 6.
+- [x] Ukur waktu respons end-to-end endpoint pada data 1,5 juta record;
+      validasi beban via k6 dilakukan pada Fase 6 (lihat `docs/benchmark-load.md`; smoke/load5 lulus, load10 tidak lulus penuh karena saturasi CPU). Catatan limitasi cold-cache search dan dashboard ada di bagian Status Implementasi.
 
 **Kriteria selesai:** query utama memakai indeks yang direncanakan dan respons
 endpoint list berada dalam anggaran menuju target ≤ 3 detik; kombinasi lambat
@@ -220,8 +234,9 @@ teridentifikasi beserta rencana optimasinya.
       skeleton/empty/error + retry manual. Tidak memakai `OFFSET`, `COUNT(*)`,
       data dummy, atau CRUD.
 - [x] Layout responsif tabel records (wrapper scroll horizontal internal,
-      focusable) dan audit browser 375/640/768/1024/1440 px pada light/dark
-      theme; `FoundationPage` tetap tersedia di `/foundation`.
+      focusable) dan audit browser 375/640/768/1024/1440 px (historis: saat
+      itu light/dark; sejak Stage 15 dark-only); `FoundationPage` tetap
+      tersedia di `/foundation`.
 
 **Kriteria selesai:** alur register/login dan penelusuran record dapat dipakai
 end-to-end di browser.
@@ -249,8 +264,10 @@ kegagalan endpoint list.)
 - [x] Review keamanan (validasi input, JWT, secret, error handling).
 - [x] Build produksi backend dan frontend; backend Go menyajikan
       `frontend/dist` (same-origin).
-- [ ] Jalankan native (systemd/manual) dan dokumentasikan cara menjalankan,
-      migrasi, seeding, testing, serta hasil benchmark.
+- [x] Dokumentasikan cara menjalankan, migrasi, seeding, testing, serta hasil
+      benchmark (README, `docs/demo-guide.md`, `AGENTS.md`, dokumen benchmark).
+- [ ] Jalankan/deploy native (systemd/manual) sebagai layanan produksi dan
+      selesaikan runbook deployment.
 - [ ] Pemeriksaan akhir kesiapan tes PKL.
 
 **Kriteria selesai:** aplikasi dapat dijalankan dari awal sesuai dokumentasi,

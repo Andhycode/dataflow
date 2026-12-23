@@ -1,6 +1,7 @@
 # Benchmark Setelah Indexing (Post-Index)
 
-Tanggal: 20 Desember 2026
+Tanggal: 20 Desember 2026 — dijalankan **sebelum** migration
+`003_records_category_status_amount_index.sql` ditambahkan.
 
 ## Tujuan
 
@@ -9,16 +10,23 @@ baris **setelah** tujuh secondary index dari migration
 `002_records_indexes.sql` diterapkan, lalu membandingkannya dengan hasil
 baseline di `docs/benchmark-before-index.md`.
 
+Benchmark ini hanya mencakup query `SELECT` satuan dengan `EXPLAIN (ANALYZE,
+BUFFERS)` pada kondisi cache yang tidak dikontrol ketat. Hasilnya bukan bukti
+latensi end-to-end HTTP, bukan benchmark konkurensi, dan bukan pengukuran
+cold-cache. Setelah benchmark ini, migration `003` menambahkan indeks
+`records_category_status_amount_id_idx` untuk kombinasi filter `category` +
+`status` + sort `amount`; indeks tersebut tidak termasuk angka di dokumen ini.
+
 ## Lingkungan dan Validasi
 
 | Item | Nilai |
 |------|-------|
 | Database target | `dataflow_benchmark` |
 | Validasi target | `SELECT current_database();` → `dataflow_benchmark` |
-| `schema_migrations` | `001_init.sql`, `002_records_indexes.sql` tercatat |
+| `schema_migrations` | `001_init.sql`, `002_records_indexes.sql` tercatat (migration 003 belum ada saat benchmark) |
 | PostgreSQL | 16.16 (Ubuntu 16.16-0ubuntu0.24.04.1) |
 | Perkiraan jumlah baris | 1.500.000 |
-| Index yang tersedia | `records_pkey` + 7 index dari migration 002 |
+| Index yang tersedia | `records_pkey` + 7 index dari migration 002 (belum termasuk index migration 003) |
 | `shared_buffers` | 128 MB |
 | `work_mem` | 4 MB |
 | `effective_cache_size` | 4 GB |
@@ -49,7 +57,12 @@ Koneksi menggunakan `SEED_DATABASE_URL`; tidak ada fallback ke
 - Tidak dilakukan `VACUUM FULL`, `REINDEX`, atau perubahan konfigurasi
   PostgreSQL.
 - Hasil adalah satu kali eksekusi per query; waktu dapat dipengaruhi cache
-  PostgreSQL/HDD.
+  PostgreSQL/HDD. Cache tidak dikosongkan atau dipanaskan secara eksplisit
+  sebelum pengukuran, sehingga angka di sini tidak boleh ditafsirkan sebagai
+  jaminan cold-cache atau latensi API end-to-end.
+- Tidak ada pengukuran HTTP terhadap backend Go, konkurensi, atau pembebanan
+  k6 pada dokumen ini; pengukuran beban terpisah ada di
+  `docs/benchmark-load.md`.
 
 ## Ringkasan Hasil Setelah Index
 
@@ -177,7 +190,7 @@ sorting top-N menjadi index scan terurut.
 
 ## Target Execution Time < 3 Detik
 
-Seluruh tujuh query **mencapai target**:
+Pada run tunggal ini, seluruh tujuh query **mencapai target**:
 
 | Query | Execution (ms) | Status |
 |-------|---------------:|--------|
@@ -189,8 +202,23 @@ Seluruh tujuh query **mencapai target**:
 | Q6 | 153.634 | Tercapai |
 | Q7 | 27.634 | Tercapai |
 
-Execution time tertinggi adalah Q6 sebesar **153.634 ms**, masih jauh di
-bawah batas 3.000 ms.
+Execution time tertinggi pada run ini adalah Q6 sebesar **153.634 ms**, masih
+jauh di bawah batas 3.000 ms. Status "tercapai" di atas berlaku untuk angka
+`EXPLAIN` run tunggal ini, bukan untuk semua kondisi cache atau beban.
+
+## Keterbatasan dan Pengukuran Cold-Cache
+
+- Single execution per query tidak mengukur variasi cache, disk dingin,
+  konkurensi, koneksi HTTP, parsing JSON, atau overhead middleware/auth.
+- Q6 (pencarian nama) pada run ini memakai index `created_at` + filter, bukan
+  GIN trigram; hasilnya hanya mewakili pola `%falcon%` di halaman pertama.
+- **Search warm** pada pengukuran lanjutan di dataset dan hardware uji sekitar
+  **116 ms**, sedangkan **search dengan cache disk dingin sekitar 6,2 detik**.
+  Angka cold-cache tersebut **tidak memenuhi target 3 detik** dan tidak dapat
+  disimpulkan dari tabel `EXPLAIN` di atas.
+- Benchmark ini tidak mengukur endpoint dashboard. Agregasi dashboard cold
+  diukur terpisah pada `docs/architecture.md` dan dapat memakan sekitar 9–15
+  detik pada hardware uji.
 
 ## SQL Benchmark
 
@@ -276,12 +304,16 @@ LIMIT 21;
 
 ## Kesimpulan
 
-- Ketujuh query utama beralih dari `Parallel Seq Scan` ke `Index Scan`.
+- Ketujuh query utama beralih dari `Parallel Seq Scan` ke `Index Scan` pada
+  run benchmark sebelum migration 003 ini.
 - Execution time seluruh query turun antara **89.01%** dan **99.92%**.
-- Seluruh query berada di bawah target 3 detik; execution time tertinggi
-  adalah 153.634 ms pada Q6.
+- Pada run tunggal ini seluruh query berada di bawah target 3 detik;
+  execution time tertinggi adalah 153.634 ms pada Q6.
 - Q6 tidak memakai index GIN trigram karena planner memilih index
   `created_at` yang mendukung urutan dan `LIMIT 21`; pilihan ini tetap
-  mencapai target.
+  mencapai target pada run ini.
+- Untuk kondisi cold-cache, pengukuran lanjutan mencatat search sekitar 6,2
+  detik (warm sekitar 116 ms); klaim target 3 detik tidak berlaku untuk
+  cold-cache search.
 - Tidak ada perubahan database, data, schema, index, migration, backend,
   atau konfigurasi pada tahap benchmark ini.

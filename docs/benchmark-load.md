@@ -1,8 +1,9 @@
 # Benchmark Beban k6 — Stage 11 (Performance & Load Testing)
 
 Tanggal: 21 Desember 2026
-Status: **menunggu review** (tidak di-commit). Semua hasil di bawah adalah
-hasil aktual yang dijalankan, bukan estimasi.
+Status: **laporan benchmark tervalidasi; skrip `testing/k6/` dan dokumen ini
+sudah tercatat di repository.** Semua hasil di bawah adalah hasil aktual yang
+dijalankan, bukan estimasi.
 
 ## 1. Tujuan
 
@@ -40,11 +41,11 @@ Validasi sebelum pengujian:
 - Dataset: `SELECT count(*) FROM records` → `1500000` di `dataflow_benchmark`.
 - Migrasi: `001_init.sql`, `002_records_indexes.sql`, `003_records_category_status_amount_index.sql`.
 - User load-test dibuat **baru** lewat `POST /api/v1/auth/register`
-  (`loadtest@contoh.id`, id 1) di `dataflow_benchmark`. Tidak ada user existing
-  yang diubah; DB benchmark awalnya 0 user. Password hanya di `/tmp` (di luar
-  Git, hak 600), tidak di-commit.
+  (`loadtest@example.com`, id 1) di `dataflow_benchmark`. Tidak ada user existing
+  yang diubah; DB benchmark awalnya 0 user. Password hanya di file sementara di
+  luar repo (mode 600), tidak di-commit.
 
-Konfigurasi runtime (di luar repo, `/tmp/kilo/bench.env`, mode 600):
+Konfigurasi runtime (file env sementara di luar repo, mode 600):
 `HTTP_ADDR=:8081`, `DATABASE_URL=.../dataflow_benchmark`, JWT secret diambil
 dari `.env` (gitignored). Credential k6 lewat environment variable
 `BASE_URL`, `EMAIL`, `PASSWORD` — tidak di-hardcode.
@@ -80,7 +81,7 @@ untuk `login`):
 | `load5` | 0→5 (30 s), tahan 5 (120 s), →0 (30 s) | | | ~3 m | 60 s |
 | `load10` | 0→10 (30 s), tahan 10 (180 s), →0 (30 s) | | | ~4 m | 90 s |
 
-Urutan eksekusi: **smoke → periksa → load5 → (kasur resource) load10**.
+Urutan eksekusi: **smoke → periksa → load5 → (cek resource) load10**.
 Tidak ada test berjalan bersamaan. Stress ekstrem tidak dijalankan.
 
 Threshold k6:
@@ -97,15 +98,17 @@ Threshold k6:
 # 1) Pastikan instance benchmark jalan (:8081 → dataflow_benchmark)
 cd backend
 set -a; . ./.env; set +a
-export DATABASE_URL="${DATABASE_URL/dataflow_dev/dataflow_benchmark}" HTTP_ADDR=:8081
+export DATABASE_URL='postgres://USER:PASSWORD@127.0.0.1:5432/dataflow_benchmark?sslmode=disable'
+export HTTP_ADDR=:8081
 ./bin/api &   # atau lewat runner proses yang dipilih
+cd ..         # kembali ke repository root untuk runner k6
 
 # 2) Siapkan kredensial (password TIDAK di-commit)
 export BASE_URL=http://127.0.0.1:8081
-export EMAIL=loadtest@contoh.id
+export EMAIL="loadtest@example.com"
 export PASSWORD='<password dari penyimpanan aman>'
 
-# 3) Jalankan berurutan
+# 3) Jalankan berurutan dari repository root
 ./testing/k6/run.sh smoke
 ./testing/k6/run.sh load5
 ./testing/k6/run.sh load10   # hanya jika resource masih aman
@@ -113,7 +116,7 @@ export PASSWORD='<password dari penyimpanan aman>'
 
 `run.sh` men-set `SCENARIO`, `BASE_URL`, `EMAIL`, `PASSWORD`, `MAX_PAGES`
 dan memanggil `k6 run`. Hasil mentah bisa disimpan dengan `--out json=...`
-(k6 `run` langsung). Sampel resource (RAM/load/koneksi PG) diamasi manual
+(k6 `run` langsung). Sampel resource (RAM/load/koneksi PG) diamati manual
 selama uji.
 
 ## 5. Hasil Setiap Skenario (aktual)
@@ -132,7 +135,7 @@ selama uji.
 | P95 | 6,62 ms | 177,26 ms | 6,21 ms |
 | Max | 1,09 s | 204,38 ms | 667,08 ms |
 
-Threshold: semua lulus. Satu outlier records 667 ms (karier/GC) masih jauh
+Threshold: semua lulus. Satu outlier records 667 ms (GC) masih jauh
 di bawah 3 s.
 
 ### 5.2 Load 5 VU (~3 menit)
@@ -247,6 +250,10 @@ core penuh, login bcrypt), bukan kegagalan target latensi list.
   agregasi k6, bukan dari file mentah yang di-commit.
 - Uji 10 VU dihentikan/dinyatakan tidak lulus karena saturasi CPU sesuai
   instruksi, bukan karena endpoint list gagal target.
+- Pengujian beban ini tidak mengukur kondisi cold-cache search (sekitar 6,2
+  detik pada pengukuran terpisah) maupun dashboard cold aggregation (sekitar
+  9–15 detik pada hardware uji). Angka p95 records di sini mewakili skenario
+  warm/indexed yang dijalankan k6.
 
 ## 10. Validasi dan Kebersihan Repository
 
@@ -254,18 +261,22 @@ core penuh, login bcrypt), bukan kegagalan target latensi list.
   `constant-arrival-rate`, threshold benar).
 - Smoke diulang dengan script final: 6138/6138 check lolos, 0 request gagal.
 - Tidak ada kredensial/JWT di `testing/k6/`; `run.sh` hanya contoh placeholder
-  email. Password di `/tmp` (di luar Git, mode 600).
-- `git status` hanya menampilkan `testing/` (file baru); tidak ada perubahan
-  backend/frontend/db. **Tidak di-commit** sesuai instruksi.
+  email. Password disimpan di file sementara di luar repo (mode 600).
+- Saat benchmark dijalankan, `testing/` masih berupa file baru dan sengaja
+  belum di-commit sesuai instruksi pengujian. Saat ini `testing/k6/` dan
+  `docs/benchmark-load.md` sudah tercatat di repository; tidak ada perubahan
+  backend/frontend/db pada tahap benchmark ini.
 - Tidak ada truncate/hapus data benchmark, tidak ada perubahan data user existing
   (hanya ditambah 1 user load-test di DB benchmark), tidak ada perubahan skema/
   konfigurasi autentikasi.
 
 ## 11. Cara Reproduksi Ringkas
 
+Dari repository root:
+
 ```bash
 export BASE_URL=http://127.0.0.1:8081
-export EMAIL=loadtest@contoh.id
+export EMAIL="loadtest@example.com"
 export PASSWORD='<secret>'
 ./testing/k6/run.sh smoke    # periksa threshold & checks
 ./testing/k6/run.sh load5    # beban valid pada mesin ini

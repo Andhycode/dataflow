@@ -1,10 +1,13 @@
 # Rancangan MVP & Database DataFlow
 
 Status: **keputusan desain; backend Stage 1–5, frontend Stage 6–9, pengerasan
-Stage 11–13, dan RBAC Stage 14 sudah diimplementasikan** (detail implementasi
-di `docs/architecture.md`).
-Dokumen ini melengkapi `docs/architecture.md` dan `docs/roadmap.md`. Tidak ada
-kode, migrasi, atau dependency yang dibuat pada tahap perencanaan ini.
+Stage 11–13, RBAC Stage 14, serta redesign dark-only dan dashboard Stage
+15–15.1 sudah diimplementasikan** (detail implementasi di
+`docs/architecture.md`).
+Dokumen ini melengkapi `docs/architecture.md` dan `docs/roadmap.md`.
+Bagian berlabel "rancangan" atau "historis" mempertahankan keputusan awal
+sebagai konteks; perilaku CLI dan implementasi aktual dijelaskan di bagian
+terkait.
 
 ## 1. Ringkasan Keputusan MVP
 
@@ -15,7 +18,7 @@ kode, migrasi, atau dependency yang dibuat pada tahap perencanaan ini.
 | Akses data | Read-only: list, search, filter, sort, pagination | Fokus performa baca; generator mengisi data, bukan API tulis |
 | Auth | Register, login, `me`; JWT HS256; role `admin`/`operator`/`viewer` | Login tetap sederhana; RBAC cukup untuk manajemen pengguna (tanpa refresh token) |
 | Manajemen user | Admin-only list user (cursor) + ubah role; admin terakhir dilindungi | Kebutuhan otorisasi dasar; tanpa CRUD user/hapus akun di MVP |
-| Search | Substring case-insensitive pada `name` via `pg_trgm` GIN | Mendukung pencarian potongan kata; ekstensi tersedia di environment |
+| Search | Kode exact (`code = q`) atau substring case-insensitive pada `name` via `pg_trgm` GIN | Mendukung pencarian kode dan potongan nama; ekstensi tersedia di environment |
 | Filter | `category`, `status` | Cukup untuk kebutuhan MVP dan jumlah indeks tetap terkendali |
 | Sort | `created_at` (default), `amount`; arah `asc`/`desc` | Dua pola urutan utama dengan indeks yang jelas |
 | Pagination | Keyset/cursor, `limit` maks 100, tanpa total count | Stabil dan cepat di halaman dalam; menghindari `OFFSET` dan `COUNT(*)` penuh |
@@ -29,7 +32,7 @@ kode, migrasi, atau dependency yang dibuat pada tahap perencanaan ini.
   role) khusus admin; bootstrap admin aman.
 - Tabel `records` berisi 1.500.000 data dummy yang dihasilkan generator.
 - Halaman login/register dan halaman tabel record dengan:
-  - pencarian nama,
+  - pencarian kode exact atau substring nama,
   - filter kategori dan status,
   - sorting `created_at`/`amount`,
   - pagination server-side (berikutnya/sebelumnya).
@@ -169,13 +172,14 @@ Query parameter:
 | `order` | string | `desc` | `asc` atau `desc` |
 
 Catatan:
-- `q` minimal 3 karakter agar trigram search memakai indeks; permintaan lebih
-  pendek ditolak `400` agar tidak memicu scan lambat. `q` dicocokkan sebagai
-  `code = q` (persis, memakai unique index `code`) ATAU
-  `name ILIKE '%<q>%' ESCAPE '\'` (escape `\`, `%`, `_`; GIN trigram).
+- `q` minimal 3 karakter agar pencarian substring nama memakai indeks trigram
+  dan kode exact memakai unique index; permintaan lebih pendek ditolak `400`
+  agar tidak memicu scan lambat. `q` dicocokkan sebagai `code = q` (persis,
+  memakai unique index `code`) ATAU `name ILIKE '%<q>%' ESCAPE '\'` (escape
+  `\`, `%`, `_`; GIN trigram).
 - Bila `q`, filter, `sort`, atau `order` berubah, frontend wajib mereset
   `cursor`. Server menolak cursor yang `sort`/`order`-nya tidak cocok dengan
-  parameter request.
+  parameter request atau hash konteks `category`/`status`/`q`-nya berbeda.
 - Nilai `category` dan `status` adalah whitelist tetap (lihat bagian 3).
 
 Respons `200`:
@@ -213,14 +217,14 @@ Respons `200`:
 ```json
 {
   "data": {
-    "summary": { "total": 1500000, "active": 800000, "inactive": 400000, "pending": 300000 },
+    "summary": { "total": 1500000, "active": 900000, "inactive": 450000, "pending": 150000 },
     "categories": [
       { "category": "electronics", "count": 187500 }
     ],
     "statuses": [
-      { "status": "active", "count": 800000 },
-      { "status": "inactive", "count": 400000 },
-      { "status": "pending", "count": 300000 }
+      { "status": "active", "count": 900000 },
+      { "status": "inactive", "count": 450000 },
+      { "status": "pending", "count": 150000 }
     ],
     "recent_records": [
       {
@@ -242,12 +246,17 @@ Respons `200`:
   DESC)` dan selalu live.
 - Summary/distribusi dihitung satu query `GROUP BY category, status` dan
   di-cache in-memory per proses selama 5 menit; tidak ada `COUNT(*)` per
-  request, tabel ringkasan, atau background worker. Handler memakai timeout 15
+  request, tabel ringkasan, atau background worker terpisah. Handler memakai timeout 15
   detik untuk mengakomodasi agregasi pertama saat cache disk dingin; client
   dashboard memakai timeout 25 detik agar tidak memutus request lebih awal.
+  Saat API start, prewarm dashboard dijalankan di background dengan timeout 20
+  detik (tidak memblokir startup; shutdown menunggu goroutine prewarm selesai).
   Query agregat memakai single-flight sehingga request bersamaan berbagi satu
-  flight dan waiter menghormati pembatalan/deadline. Respons selalu berisi array
-  untuk `categories`, `statuses`, dan `recent_records` (bukan `null`).
+  flight dan waiter menghormati pembatalan/deadline; setelah TTL kedaluwarsa,
+  request bersamaan yang datang saat refresh berjalan dapat menerima statistik
+  terakhir yang tersimpan (stale-while-revalidate), sedangkan request pemicu
+  refresh menunggu hasil baru. Respons selalu berisi array untuk `categories`,
+  `statuses`, dan `recent_records` (bukan `null`).
 - `401 UNAUTHORIZED` tanpa/token tidak valid, `403 FORBIDDEN` untuk role tidak
   dikenal, `500 INTERNAL_ERROR` dengan pesan generik bila query gagal.
 
@@ -280,9 +289,10 @@ error internal (detail hanya di log server).
 ## 3. Database Schema & Relasi
 
 Database: PostgreSQL 16, driver `pgx`/`pgxpool`. Migrasi berupa file SQL biasa.
-Rancangan migrasi awal dibagi menjadi dua file agar indeks tabel besar dapat
-dibuat **setelah** data dimuat; Stage 9.1 dan Stage 14 menambahkan file
-berikutnya:
+Awalnya migrasi dibagi menjadi file terpisah dengan rencana membuat indeks
+tabel besar setelah data dimuat; Stage 9.1 dan Stage 14 menambahkan file
+berikutnya. Runner `cmd/migrate` saat ini menerapkan seluruh file berurutan
+sebelum seed dijalankan:
 
 - `001_init.sql`: ekstensi, tabel, constraint dasar, index unik user.
 - `002_records_indexes.sql`: seluruh indeks `records` (termasuk unik `code`).
@@ -353,9 +363,10 @@ ALTER TABLE users
     ADD CONSTRAINT users_role_valid CHECK (role IN ('admin', 'operator', 'viewer'));
 ```
 Catatan:
-- `pg_trgm` sudah tersedia di mesin (paket `postgresql-contrib` terpasang,
-  file `pg_trgm.control` ada), tetapi ekstensi belum dibuat di database.
-  Ekstensi akan dibuat oleh migrasi saat implementasi.
+- `pg_trgm` tersedia di mesin (paket `postgresql-contrib` terpasang) dan
+  ekstensi dibuat oleh migrasi `001_init.sql` (`CREATE EXTENSION IF NOT
+  EXISTS pg_trgm`). Catatan perencanaan awal bahwa ekstensi belum dibuat di
+  database sudah tidak berlaku.
 - `id` identity `BIGINT` menjadi tiebreaker unik dan stabil untuk cursor.
 - Kolom tetap (bukan JSONB) agar tipe, constraint, dan indeks jelas.
 - `amount` memakai `NUMERIC(14,2)` untuk nilai uang; dikirim sebagai string di
@@ -395,14 +406,19 @@ CREATE INDEX records_name_trgm_idx
 |--------|----------|------------------------------|
 | PK `records_pkey` | btree `(id)` | Identitas baris, lookup by id, tiebreaker; dibuat otomatis |
 | `users_email_unique` | unique btree `(email)` | Login lookup + mencegah email ganda; tabel kecil |
-| `records_code_uidx` | unique btree `(code)` | Integritas kode unik; lookup exact `code=` bila ditambahkan nanti |
+| `records_code_uidx` | unique btree `(code)` | Integritas kode unik dan lookup exact `code = q` pada pencarian |
 | `records_name_trgm_idx` | GIN `(name gin_trgm_ops)` | `name ILIKE '%kata%'` untuk pencarian substring 3+ karakter |
 | `records_created_at_id_idx` | btree `(created_at DESC, id DESC)` | Default list + sort `created_at` kedua arah (backward scan untuk ASC) |
 | `records_amount_id_idx` | btree `(amount DESC, id DESC)` | Sort `amount` tanpa filter, kedua arah |
 | `records_category_created_at_id_idx` | btree `(category, created_at DESC, id DESC)` | Filter `category` + sort default |
 | `records_status_created_at_id_idx` | btree `(status, created_at DESC, id DESC)` | Filter `status` + sort default |
 | `records_category_status_created_at_id_idx` | btree `(category, status, created_at DESC, id DESC)` | Filter `category` + `status` + sort default |
-| `records_category_status_amount_id_idx`     | btree `(category, status, amount DESC, id DESC)`     | Filter `category` + `status` + sort `amount` (ditambahkan Stage 9.1; lihat `docs/architecture.md`) |
+| `records_category_status_amount_id_idx` | btree `(category, status, amount DESC, id DESC)` | Filter `category` + `status` + sort `amount` (ditambahkan Stage 9.1; lihat `docs/architecture.md`) |
+
+Jumlah indeks aktual pada `records`: PK `records_pkey` pada `(id)`, 1 unique
+btree `records_code_uidx`, **6 btree komposit** (`created_at`, `amount`,
+`category+created_at`, `status+created_at`, `category+status+created_at`,
+`category+status+amount`), dan 1 GIN trigram `records_name_trgm_idx`.
 
 Prinsip:
 - Indeks komposit mengikuti urutan: kolom **equality filter** lebih dulu, lalu
@@ -412,9 +428,12 @@ Prinsip:
   indeks komposit/partial hanya ditambahkan bila hasil ukur melewati anggaran.
   Kombinasi `category` + `status` + `sort=amount` telah diukur dan diindeks
   lewat migration `003_records_category_status_amount_index.sql`.
-- Biaya indeks: 5 btree + 1 GIN + PK + unique code pada 1,5 juta baris
-  menambah ukuran disk dan waktu seeding. Karena itu seluruh indeks
-  `records` dibuat **setelah** `COPY` selesai, lalu `VACUUM (ANALYZE) records`.
+- Rancangan awal membuat seluruh indeks `records` **setelah** `COPY` selesai
+  lalu menjalankan `VACUUM (ANALYZE) records`. Implementasi CLI saat ini
+  berbeda: `cmd/migrate` menerapkan semua migrasi (`001`–`004`) termasuk
+  seluruh indeks, lalu `cmd/seed` hanya memeriksa skema dan memuat data
+  bertahap; `cmd/seed` tidak membuat indeks dan tidak menjalankan `VACUUM`.
+  Lihat bagian 5 untuk alur aktual.
 - Setelah benchmark, indeks yang tidak pernah dipakai `EXPLAIN`/k6 dievaluasi
   untuk dihapus.
 - Konfigurasi PostgreSQL tidak diubah agresif. Saran awal: biarkan
@@ -439,20 +458,30 @@ Direncanakan sebagai command Go `backend/cmd/seed` memakai `pgx` + `CopyFrom`
 - `created_at`: acak dalam rentang 2 tahun dari tanggal dasar tetap, agar
   distribusi urutan tidak identik dengan `id` dan tiebreaker teruji.
 
-### Alur Pemuatan (urutan wajib)
-1. Terapkan `001_init.sql` (tabel + `users` unique + PK `records`; belum ada
-   indeks sekunder `records`).
-2. Jalankan generator:
-   - cek `records`: jika sudah berisi, minta `--truncate`
-     (`TRUNCATE records RESTART IDENTITY`) agar idempoten setelah gagal;
+### Alur Pemuatan Aktual
+1. Terapkan seluruh migrasi dengan `go run ./cmd/migrate`: `001_init.sql`,
+   `002_records_indexes.sql`,
+   `003_records_category_status_amount_index.sql`, dan
+   `004_users_rbac.sql`. Semua indeks `records` sudah terbentuk pada tahap ini.
+2. Jalankan generator dengan `SEED_DATABASE_URL` eksplisit:
+   - periksa tabel, kolom, dan constraint `records`;
+   - jika `--truncate` diberikan (wajib `--confirm-truncate`), jalankan
+     `TRUNCATE records RESTART IDENTITY`; jika tabel sudah berisi data tanpa
+     `--truncate`, command **gagal** dan meminta truncate eksplisit;
    - stream baris per baris ke buffer batch **5.000 baris** lalu
-     `CopyFrom` per batch (commit per batch, ±300 batch);
+     `CopyFrom` per batch (commit per batch, ±300 batch untuk 1,5 juta baris);
    - log progres tiap 100.000 baris (bukan per baris);
    - tidak pernah menyimpan 1,5 juta baris di memori.
-3. Terapkan `002_records_indexes.sql`, lalu `003_records_category_status_amount_index.sql`.
-4. `VACUUM (ANALYZE) records;`
-5. Verifikasi `SELECT count(*) FROM records;` = 1.500.000 (hanya saat seeding,
-   bukan di request API), cek ukuran tabel/indeks, lalu `EXPLAIN ANALYZE`.
+3. Generator memverifikasi `SELECT count(*) FROM records;` = jumlah target
+   (default 1.500.000; hanya saat seeding, bukan di request API). Generator
+   tidak membuat indeks dan tidak menjalankan `VACUUM`; ukuran tabel/indeks dan
+   `EXPLAIN ANALYZE` diperiksa terpisah saat benchmark.
+
+Catatan historis: rancangan awal memisahkan pembuatan indeks
+(`002`/`003`) setelah bulk load dan menjalankan `VACUUM (ANALYZE) records`
+secara manual agar `COPY` tidak memelihara indeks sekunder. CLI yang
+diimplementasikan menerapkan semua migrasi lebih dulu; jangan mengasumsikan
+`cmd/seed` menjalankan langkah indeks atau `VACUUM`.
 
 ### Anggaran Memori & Waktu
 - Memori generator dominan: batch 5.000 baris (perkiraan beberapa MB termasuk
@@ -463,8 +492,9 @@ Direncanakan sebagai command Go `backend/cmd/seed` memakai `pgx` + `CopyFrom`
 - Generator dijalankan offline (tanpa API/k6 berjalan) agar RAM 4 GB tidak
   dipakai bersamaan. Waktu seeding tidak diklaim sebelum diukur.
 - Menghindari: `INSERT` per baris, file SQL berisi 1,5 juta statement, ORM,
-  `COPY` dengan indeks sekunder sudah aktif, atau menyimpan semua record di
-  slice Go.
+  atau menyimpan semua record di slice Go. Catatan historis: rancangan awal
+  juga menyarankan `COPY` tanpa indeks sekunder aktif; CLI aktual menerapkan
+  indeks terlebih dahulu lewat `cmd/migrate`.
 
 ## 6. Pagination, Search, Filter, Sorting & Optimasi Query
 
@@ -503,26 +533,37 @@ LIMIT $5;  -- limit + 1
   agar planner bisa memakai indeks dengan baik.
 - Tidak memakai `OFFSET`; halaman dalam tetap `O(limit)` karena langsung
   mencari posisi lewat indeks.
-- Cursor: base64url tanpa padding dari JSON:
+- Cursor: base64url tanpa padding dari JSON versi 2:
 ```json
-{ "v": 1, "sort": "created_at", "order": "desc",
+{ "v": 2, "sort": "created_at", "order": "desc",
+  "ctx": "<base64url SHA-256 dari category, status, q>",
   "value": "2026-05-01T10:20:30.123456Z", "id": 123456 }
 ```
   `value` berupa string ISO timestamp atau string desimal untuk `amount`.
-  Validasi versi, tipe, panjang maks 512 byte, `sort`/`order` cocok dengan
-  request. Nilai cursor hanya dipakai sebagai argumen query parameterized.
-  Tidak perlu tanda tangan HMAC karena bukan nilai rahasia; jika dimanipulasi
-  hanya mengubah posisi baca dan tetap tervalidasi tipe.
+  `ctx` adalah hash SHA-256 (base64url tanpa padding) dari konteks filter
+  `{ category, status, q }` yang sudah dinormalisasi, sehingga cursor hanya
+  berlaku untuk filter/search yang sama. Validasi versi, tipe, panjang maks
+  512 byte, `sort`/`order` cocok dengan request, dan `ctx` cocok dengan
+  konteks request. Nilai cursor hanya dipakai sebagai argumen query
+  parameterized. Tidak perlu tanda tangan HMAC karena bukan nilai rahasia;
+  jika dimanipulasi hanya mengubah posisi baca dan tetap tervalidasi tipe.
 
 ### 6.2 Search
-- `q` → `name ILIKE $n` dengan pola `%<q>%` ter-escape (`\`, `%`, `_`).
-  Pola di-escape di Go dan dikirim sebagai parameter, misal
-  `ILIKE $1 ESCAPE '\'`.
-- Indeks `records_name_trgm_idx` (GIN `gin_trgm_ops`) melayani `ILIKE`.
-- Hanya mencari pada `name`; tidak mencari `code`/kategori di MVP agar tidak
-  perlu GIN tambahan. Batas 3–100 karakter setelah trim.
+- `q` setelah trim harus 3–100 karakter. Pencarian mencocokkan **kode exact**
+  (`code = $q`) **atau substring nama case-insensitive**
+  (`name ILIKE '%<q>%' ESCAPE '\'`). Pola nama di-escape di Go (`\`, `%`,
+  `_`) dan dikirim sebagai parameter.
+- Implementasi menyatukan dua cabang dengan `UNION` (lalu `ORDER BY` dan
+  `LIMIT` di query luar) agar cabang kode dapat memakai unique index
+  `records_code_uidx` dan cabang nama dapat memakai GIN trigram
+  `records_name_trgm_idx`; `UNION` juga menghapus baris yang cocok di kedua
+  cabang.
+- Kategori bukan bagian dari pencarian `q`; kategori dipilih lewat filter
+  `category`. Batas 3–100 karakter dihitung setelah trim.
 - Query dengan `q` bisa memakai GIN lalu top-N sort; kinerja istilah umum
-  harus diukur (lihat risiko).
+  harus diukur (lihat risiko). Hasil pengukuran lanjutan: search warm sekitar
+  116 ms, sedangkan search dengan cache disk dingin sekitar 6,2 detik pada
+  hardware uji (belum memenuhi target 3 detik untuk kondisi cold-cache).
 
 ### 6.3 Filter & Sorting
 - Validasi `category` (8 nilai) dan `status` (3 nilai) terhadap whitelist yang
@@ -552,10 +593,15 @@ LIMIT $5;  -- limit + 1
   `MaxConnIdleTime=5m`,
   `MaxConnLifetime=30m`, `HealthCheckPeriod=1m`. Koneksi tidak boleh tanpa
   batas.
-- Timeout request/query via context (misal batas awal 3 detik sebagai guard);
-  bila terlampaui, query dibatalkan dan dicatat di log — bukan cara memenuhi
-  SLA, hanya perlindungan.
+- Timeout request/query via context: handler records memakai guard 3 detik;
+  handler dashboard memakai 15 detik untuk agregasi cold; client dashboard
+  memakai timeout 25 detik (timeout global Axios tetap 10 detik); HTTP server
+  memakai `WriteTimeout` 15 detik. Bila terlampaui, query dibatalkan dan
+  dicatat di log — bukan cara memenuhi SLA, hanya perlindungan.
 - Data dummy hanya dibaca; tidak ada beban tulis saat API berjalan.
+- Agregasi dashboard cold pada hardware uji dapat memakan sekitar 9–15 detik;
+  cache 5 menit, prewarm startup, single-flight, dan stale-while-revalidate
+  mengurangi biaya request berulang tetapi bukan jaminan latensi cold.
 - HTTP server dan frontend produksi berbagi mesin; tutup browser berat saat
   menjalankan k6 agar pengukuran tidak terganggu.
 - Payload list maks 100 record relatif kecil; kompresi gzip ditunda sampai
@@ -578,22 +624,35 @@ Wajib diuji pada data 1,5 juta sebelum menyimpulkan performa:
 - **Search istilah umum**: `ILIKE '%umum%'` bisa cocok ratusan ribu baris;
   GIN membantu menemukan kandidat tetapi sorting tetap mahal. Ukur dengan k6;
   bila perlu batasi UX atau tambah strategi lain berdasarkan data.
-- **Sort amount + filter**: belum ada indeks komposit khusus; ukur sebelum
-  menambah.
+- **Search cold-cache**: pengukuran lanjutan pada hardware uji sekitar 116 ms
+  saat warm, tetapi sekitar 6,2 detik saat cache disk dingin. Target 3 detik
+  tidak boleh diklaim untuk kondisi cold-cache; dokumentasikan sebagai limitasi.
+- **Sort amount + filter**: kombinasi `category` + `status` + `amount` sudah
+  dilayani indeks `records_category_status_amount_id_idx` (migration `003`);
+  kombinasi lain seperti `category` + `amount` dan `status` + `amount` masih
+  memakai `records_amount_id_idx` dan telah diukur di bawah target pada
+  benchmark yang tercatat. Ukur ulang bila pola query berubah.
+- **Dashboard cold aggregation**: agregasi `GROUP BY` pada 1,5 juta record
+  dapat memakan sekitar 9–15 detik pada hardware uji saat cache disk dingin.
+  Prewarm startup, cache 5 menit, single-flight, dan stale-while-revalidate
+  membantu request berulang, tetapi request cold pertama tetap mahal dan
+  dibatasi timeout handler 15 detik / client 25 detik.
 - **RAM 4 GB**: PostgreSQL + backend + browser + k6 tidak boleh diasumsikan
   lega. Jaga pool kecil, batch seed kecil, dan ukur RSS tiap proses.
-- **Waktu seeding/index**: CPU 2 core; pembuatan GIN + 6 indeks pada 1,5 juta
+- **Waktu seeding/index**: CPU 2 core; pembuatan GIN dan btree pada 1,5 juta
   baris bisa lama. Jangan klaim angka sebelum menjalankan generator.
 - **Koneksi psql**: `psql` ke `127.0.0.1:5432` meminta password (autentikasi
-  password); role/database development belum dibuat. Perlu disiapkan sebelum
-  fase implementasi.
+  password); kredensial lokal hanya disimpan di environment dan tidak
+  di-commit. Catatan perencanaan awal bahwa role/database development belum
+  dibuat sudah tidak berlaku.
 
 ## 8. Keputusan yang Ditunda
 - Ownership/multi-dataset (`datasets` + FK) → hanya jika fitur diminta.
-- Refresh token, cookie HttpOnly + CSRF, rate limiting login.
+- Refresh token, cookie HttpOnly + CSRF; rate limiting login/register sudah
+  diimplementasikan pada Stage 12 (10 request/menit/IP).
 - Record CRUD/import CSV, export.
-- Indeks tambahan untuk kombinasi `sort=amount` + filter/search (menunggu
-  hasil `EXPLAIN ANALYZE`/k6).
+- Indeks tambahan untuk kombinasi `sort=amount` + filter/search di luar
+  `category` + `status` + `amount` (menunggu kebutuhan dan hasil ukur baru).
 - Total count / cached count.
 - Kompresi gzip dan virtualisasi baris frontend (jika payload/DOM terbukti
   berat).

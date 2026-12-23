@@ -20,7 +20,7 @@ response API yang cepat.
 | Database  | PostgreSQL                                     |
 | Driver    | pgx                                            |
 | Auth      | JWT                                            |
-| Testing   | Go `testing` dan k6                            |
+| Testing   | Go `testing`, Node test runner, dan k6         |
 | Runtime   | Native di Linux, **tanpa Docker**              |
 
 ## Status Implementasi (dicek 2026-12-23)
@@ -124,11 +124,31 @@ response API yang cepat.
   (single-flight, query di luar lock, waiter menghormati cancellation/deadline)
   dan 5 record terbaru selalu live lewat indeks `created_at`; timeout handler 15
   detik untuk cold aggregation dan timeout client dashboard 25 detik (timeout
-  global tetap 10 detik), dengan respons array selalu non-null. Records/Users
-  memakai kartu di `<768px` dan tabel di `≥768px`; audit browser
-  375/640/768/1024/1440 px tanpa overflow horizontal. Test service/handler
-  dashboard (cache, TTL, single-flight, cancellation/timeout, normalisasi), test
-  frontend timeout, typecheck/lint/build lolos.
+  global tetap 10 detik), dengan respons array selalu non-null. Saat API start
+  dijalankan prewarm dashboard di background dengan timeout 20 detik (tidak
+  memblokir startup; shutdown menunggu WaitGroup sebelum pool ditutup). Setelah
+  TTL habis, request bersamaan saat refresh dapat menerima statistik terakhir
+  yang tersimpan (stale-while-revalidate), sedangkan request pemicu refresh
+  menunggu hasil baru. Agregasi dashboard cold terukur sekitar 9–15 detik pada
+  hardware uji. Records/Users memakai kartu di `<768px` dan tabel di `≥768px`;
+  audit browser 375/640/768/1024/1440 px tanpa overflow horizontal. Test
+  service/handler dashboard (cache, TTL, single-flight, cancellation/timeout,
+  normalisasi), test frontend timeout, typecheck/lint/build lolos.
+- **Stage 15.1 selesai (Dashboard Audit Fixes):** timeout dashboard client 25
+  detik (timeout global tetap 10 detik) dengan normalisasi `TIMEOUT`/`CANCELED`;
+  cache agregat memakai single-flight tanpa memegang lock saat query, waiter
+  menghormati cancellation/deadline, stale-while-revalidate, dan query
+  gagal/dibatalkan tidak mengisi cache; border kontrol memakai token kontras
+  penuh ≥3:1; respons dashboard menormalkan slice `nil` menjadi array; test
+  service/handler dan test frontend timeout ditambahkan. Semua verifikasi Go
+  (termasuk `-race`) dan frontend lolos.
+- **Limitasi performa terukur:** dataset 1,5 juta record pada hardware uji
+  (2 core, ±3,2 GiB RAM). Pengukuran lanjutan search warm sekitar 116 ms,
+  tetapi cold-cache search sekitar 6,2 detik (tidak memenuhi target 3 detik
+  untuk kondisi cold-cache). Dashboard cold aggregation sekitar 9–15 detik dan
+  dibantu cache 5 menit, prewarm startup, single-flight, serta
+  stale-while-revalidate. Target p95 < 3 detik hanya berlaku pada hasil
+  pengujian list yang tercatat, bukan jaminan semua kondisi cache/beban.
 - **Belum dikerjakan:** deployment produksi (systemd/manual).
 
 ## Kondisi Environment (dicek 2026-12-19)
@@ -224,43 +244,65 @@ Catat perubahan environment penting di bagian ini bila relevan.
 ## Testing dan Performa
 
 - Unit/integration test backend memakai `go test`.
+- Test frontend memakai Node.js test runner (`npm test`) untuk
+  `frontend/tests/dashboard.test.mjs` (timeout dashboard dan normalisasi error
+  API).
 - Sebelum mengklaim target performa tercapai, jalankan skenario k6 pada
   dataset 1,5 juta record dan catat hasilnya (latensi p95/p99, throughput,
   error rate, spesifikasi mesin).
 - Definisi "response maksimal 3 detik" diukur pada endpoint list utama
   dengan dataset 1,5 juta record; target awal: p95 < 3 detik di environment
-  lokal. Catat bila ada pengecualian.
+  lokal. Catat bila ada pengecualian (mis. cold-cache search sekitar 6,2 detik
+  dan dashboard cold aggregation sekitar 9–15 detik pada hardware uji).
+- Integration test backend hanya boleh memakai database bernama `dataflow_test`
+  melalui `TEST_DATABASE_URL`; jika variabel kosong, integration test dilewati.
 - Jangan mengklaim hasil benchmark tanpa benar-benar menjalankannya.
 
 ## Dokumentasi
 
+- `README.md` — ringkasan project, quick start native Linux, environment
+  variable, route/role, testing, benchmark, dan limitasi.
 - `docs/architecture.md` — arsitektur, alur data, strategi performa, design
-  system frontend.
+  system frontend, dashboard cache/prewarm, dan keamanan.
 - `docs/mvp-design.md` — keputusan MVP, endpoint API, skema database, indeks,
   strategi generator, pagination/search/filter/sort.
 - `docs/roadmap.md` — tahapan pengerjaan dan kriteria selesai.
+- `docs/demo-guide.md` — panduan demo dan troubleshooting.
+- `docs/benchmark-before-index.md` — baseline query sebelum indeks.
+- `docs/benchmark-after-index.md` — benchmark query setelah indeks (sebelum
+  migration 003) beserta limitasi cold-cache.
+- `docs/benchmark-load.md` — benchmark beban k6 (smoke/load5/load10; load10
+  tidak lulus penuh karena saturasi CPU).
 - Perbarui dokumentasi bila keputusan arsitektur berubah.
 
 ## Struktur Repository
 
 ```text
 dataflow/
+├── README.md
 ├── AGENTS.md
 ├── .gitignore
 ├── docs/
 │   ├── architecture.md
 │   ├── benchmark-before-index.md
 │   ├── benchmark-after-index.md
+│   ├── benchmark-load.md
+│   ├── demo-guide.md
 │   ├── mvp-design.md
 │   └── roadmap.md
+├── testing/
+│   └── k6/           # dataflow-load.js, run.sh
 ├── backend/          # Go + Gin + pgx
+│   ├── .env.example
 │   ├── cmd/api/
 │   ├── cmd/migrate/
 │   ├── cmd/seed/     # generator 1,5 juta record (CopyFrom)
 │   ├── internal/
 │   └── migrations/   # 001_init.sql, 002_records_indexes.sql, 003_records_category_status_amount_index.sql, 004_users_rbac.sql
 └── frontend/         # React + TS + Vite + Tailwind CSS
+    ├── .env.example
     ├── index.html    # meta color-scheme dark
+    ├── tests/        # dashboard.test.mjs (Node test runner)
     └── src/
         ├── components/
         │   ├── dashboard/ # DashboardSummaryCards, StatusDistributionCard, CategoryDistributionCard, DashboardSkeleton
@@ -282,7 +324,7 @@ dataflow/
 ## Perintah Umum
 
 ```bash
-# Backend
+# Backend (dari repository root)
 cd backend
 cp .env.example .env && chmod 600 .env
 go run ./cmd/migrate
@@ -290,21 +332,36 @@ go run ./cmd/api
 go test ./...
 go build ./...
 
-# Frontend
+# Seed (masih di backend/; eksplisit; cmd/seed tidak memuat .env dan tanpa fallback DATABASE_URL)
+SEED_DATABASE_URL='postgres://user:password@127.0.0.1:5432/dataflow?sslmode=disable' \
+  go run ./cmd/seed
+# Opsi: --records, --batch-size; --truncate wajib --confirm-truncate (DB disposable)
+
+# Integration test (masih di backend/; hanya database bernama dataflow_test; test dimutasi)
+TEST_DATABASE_URL='postgres://user:password@127.0.0.1:5432/dataflow_test?sslmode=disable' \
+  go test ./... -run Integration -v
+
+# Frontend (kembali ke repository root lalu masuk frontend/)
+cd ..
 cd frontend
 npm ci
 npm run dev
 npm run typecheck
 npm run lint
+npm test
 npm run build
 npm audit --audit-level=low
+cd ..
 
-# Database (contoh, sesuaikan nama db/user)
+# Database (dari repository root; contoh, sesuaikan nama db/user)
 psql -h 127.0.0.1 -U postgres -d dataflow
 
-# k6 (setelah dipasang)
-k6 run testing/k6/<skenario>.js
+# k6 (dari repository root; setelah dipasang; BASE_URL, EMAIL, PASSWORD dari environment)
+BASE_URL=http://127.0.0.1:8080 EMAIL='<email>' PASSWORD='<password>' \
+  ./testing/k6/run.sh smoke
 ```
+Catatan: placeholder password `change-me` atau `user:password` harus diganti
+konsisten di semua command terkait dan tidak boleh di-commit.
 
 ## Definisi Selesai (Definition of Done)
 
