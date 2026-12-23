@@ -118,9 +118,37 @@ export function UsersPage() {
       <PageHeader
         eyebrow="Administrasi"
         title="Manajemen Pengguna"
-        description="Lihat daftar akun dan ubah peran pengguna antara Admin, Operator, dan Viewer. Perubahan peran langsung berlaku; admin terakhir tidak dapat diturunkan."
+        description="Kelola peran akun antara Admin, Operator, dan Viewer. Perubahan peran berlaku langsung pada request berikutnya."
         actions={<Badge variant="primary">Khusus admin</Badge>}
       />
+
+      <div className="flex items-start gap-3 rounded-xl border border-primary/20 bg-primary/5 p-4 sm:p-5">
+        <span
+          className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg border border-primary/20 bg-primary/10 text-primary"
+          aria-hidden="true"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="size-4"
+          >
+            <path d="M12 3 5 6v6c0 4.2 2.9 7.5 7 9 4.1-1.5 7-4.8 7-9V6l-7-3Z" />
+            <path d="m9 12 2 2 4-4" />
+          </svg>
+        </span>
+        <div className="min-w-0">
+          <p className="text-label font-semibold text-foreground">Batasan akses Admin</p>
+          <p className="mt-1 text-label leading-6 text-muted">
+            Hanya Admin yang dapat melihat daftar akun dan mengubah peran. Admin terakhir tidak
+            dapat diturunkan, dan menurunkan peran akun sendiri memerlukan konfirmasi sebelum
+            akses Admin dicabut.
+          </p>
+        </div>
+      </div>
 
       <Card as="section" aria-labelledby="users-list-title" className="overflow-hidden">
         <div className="flex flex-col gap-3 border-b border-border px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
@@ -150,6 +178,22 @@ export function UsersPage() {
           <UsersTableSkeleton />
         ) : isError ? (
           <div className="flex flex-col items-center gap-4 px-4 py-10 text-center sm:px-6">
+            <div
+              aria-hidden="true"
+              className="rounded-full border border-danger/25 bg-danger/10 p-3 text-danger"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="size-5"
+              >
+                <path d="M12 9v4m0 4h.01M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" />
+              </svg>
+            </div>
             <div className="w-full max-w-md">
               <h3 className="text-card-title font-semibold text-foreground">
                 Gagal memuat pengguna
@@ -167,6 +211,23 @@ export function UsersPage() {
           </div>
         ) : data && data.data.length === 0 ? (
           <div className="flex flex-col items-center gap-3 px-4 py-12 text-center sm:px-6">
+            <div
+              aria-hidden="true"
+              className="rounded-full border border-border bg-surface-muted p-3 text-muted"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="size-5"
+              >
+                <circle cx="9" cy="8" r="3.5" />
+                <path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 5.2a3.5 3.5 0 0 1 0 5.6" />
+              </svg>
+            </div>
             <h3 className="text-card-title font-semibold text-foreground">
               Belum ada pengguna
             </h3>

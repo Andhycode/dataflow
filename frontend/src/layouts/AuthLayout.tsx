@@ -1,21 +1,26 @@
 import { Outlet } from 'react-router-dom';
 import { Brand } from '../components/layout/Brand';
-import { ThemeToggle } from '../components/ThemeToggle';
 
 export function AuthLayout() {
   return (
     <div className="flex min-h-screen flex-col bg-background text-foreground">
       <a
         href="#main-content"
-        className="skip-link focus-ring rounded-md bg-surface text-label font-medium text-foreground shadow-card"
+        className="skip-link focus-ring rounded-lg bg-surface text-label font-medium text-foreground shadow-card"
       >
         Lewati ke konten utama
       </a>
 
-      <header className="border-b border-border bg-surface">
+      <header className="border-b border-border/70 bg-surface/50 backdrop-blur-xl">
         <div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
-          <Brand />
-          <ThemeToggle />
+          <Brand subtitle="Workspace data" />
+          <span className="hidden items-center gap-2 text-meta text-muted sm:inline-flex">
+            <span
+              className="size-1.5 rounded-full bg-primary shadow-[0_0_10px_color-mix(in_srgb,var(--df-primary)_80%,transparent)]"
+              aria-hidden="true"
+            />
+            Akses aman
+          </span>
         </div>
       </header>
 

@@ -99,3 +99,31 @@ export interface RecordsResponse {
   data: RecordItem[];
   page: RecordsPageInfo;
 }
+
+export interface DashboardSummary {
+  total: number;
+  active: number;
+  inactive: number;
+  pending: number;
+}
+
+export interface DashboardCategoryCount {
+  category: RecordCategory;
+  count: number;
+}
+
+export interface DashboardStatusCount {
+  status: RecordStatus;
+  count: number;
+}
+
+export interface DashboardData {
+  summary: DashboardSummary;
+  categories: DashboardCategoryCount[];
+  statuses: DashboardStatusCount[];
+  recent_records: RecordItem[];
+}
+
+export interface DashboardResponse {
+  data: DashboardData;
+}

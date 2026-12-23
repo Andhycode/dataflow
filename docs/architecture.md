@@ -1,9 +1,10 @@
 # Arsitektur DataFlow
 
-Status: **backend Stage 1–5, frontend Stage 6–9, pengerasan Stage 11–13, dan
-RBAC Stage 14 sudah diimplementasikan**. Deployment produksi native masih
-tersisa. Detail keputusan MVP, skema database, indeks, endpoint, dan RBAC ada
-di `docs/mvp-design.md`.
+Status: **backend Stage 1–5, frontend Stage 6–9, pengerasan Stage 11–13,
+RBAC Stage 14, serta redesign dark-only dan dashboard Stage 15 sudah
+diimplementasikan**. Deployment produksi native masih tersisa. Detail
+keputusan MVP, skema database, indeks, endpoint, dan RBAC ada di
+`docs/mvp-design.md`.
 
 ## 1. Tujuan dan Batasan
 
@@ -63,11 +64,17 @@ di `docs/mvp-design.md`.
   (lihat bagian Autentikasi Frontend).
 - Stage 9 mengganti halaman `/app` menjadi halaman **Records** yang
   terintegrasi `GET /api/v1/records` lewat `apiClient` dan TanStack Query
-  (lihat bagian Records UI & Integrasi Data).
+  (lihat bagian Records UI & Integrasi Data). Sejak Stage 15, Records berada di
+  `/records` dan `/app` menjadi **Dashboard**.
 - Stage 14 menambahkan RBAC: role pengguna (`admin`, `operator`, `viewer`),
   navigasi/route role-aware, badge role di panel akun, dan halaman
   **Manajemen Pengguna** `/users` khusus admin (lihat bagian RBAC & Manajemen
   Pengguna).
+- Stage 15 menjadikan UI **dark-only** (toggle tema dan skrip pre-paint
+  dihapus), menambahkan overview **Dashboard** di `/app` berbasis
+  `GET /api/v1/dashboard` dengan chart SVG/CSS tanpa library chart, serta
+  memoles Records/Users dengan kartu mobile (`<768px`) dan tabel desktop
+  (`≥768px`) (lihat bagian Stage 15).
 - Development: Vite mem-proxy `/api` dan `/healthz` ke backend Go. Target
   proxy diatur lewat `DEV_PROXY_TARGET` (default `http://127.0.0.1:8080`).
 - `VITE_API_BASE_URL` opsional berisi **origin** backend (skema + host + port,
@@ -83,35 +90,36 @@ di `docs/mvp-design.md`.
 #### Design System & Fondasi Responsif (Stage 7)
 
 Sumber utama token: `frontend/src/styles/index.css` (Tailwind CSS v4
-`@theme` + CSS variables `--df-*`). Komponen memakai token semantik, bukan
-palet mentah, sehingga mode terang/gelap berganti lewat class `.dark` pada
-`<html>` tanpa menduplikasi class Tailwind. Custom variant
-`@custom-variant dark (&:where(.dark, .dark *))` memastikan utilitas `dark:`
-mengikuti class `.dark`, bukan hanya `prefers-color-scheme`.
+`@theme` + CSS variables `--df-*`). Sejak Stage 15 frontend **dark-only**:
+`:root` menetapkan `color-scheme: dark` dan satu palet gelap; tidak ada class
+`.dark`, custom variant `dark:`, toggle tema, atau preferensi tema di storage.
+Komponen memakai token semantik, bukan palet mentah.
 
-**Token warna semantik**
+**Token warna semantik (dark-only)**
 
-| Token | Light | Dark | Peran |
-|-------|-------|------|-------|
-| `background` | `#f4f7fb` | `#08111f` | Latar halaman |
-| `surface` | `#ffffff` | `#0f1b2d` | Card, sidebar, header |
-| `surface-muted` | `#edf2f7` | `#16253a` | Latar sekunder, item nonaktif |
-| `border` | `#d4deea` | `#293a52` | Garis pemisah, border card/badge dekoratif |
-| `control-border` | `#718096` | `#718096` | Border input, button outline, tombol menu (kontras ≥3:1) |
-| `foreground` | `#0f172a` | `#f1f5f9` | Teks utama |
-| `muted` | `#526176` | `#9fb0c7` | Teks sekunder/metadata, placeholder |
-| `primary` | `#0b6b8f` | `#38bdf8` | Aksi utama, tautan aktif |
-| `secondary` | `#42526b` | `#334155` | Aksi sekunder |
-| `success` | `#166534` | `#4ade80` | Status sehat/berhasil |
-| `warning` | `#92400e` | `#fbbf24` | Status degraded/peringatan |
-| `danger` | `#b91c1c` | `#f87171` | Error, aksi destruktif |
-| `ring` | `#0b6b8f` | `#7dd3fc` | Focus ring |
+| Token | Nilai | Peran |
+|-------|-------|-------|
+| `background` | `#070b12` | Latar halaman |
+| `surface` | `#0d1420` | Card, sidebar, header |
+| `surface-muted` | `#141d2b` | Latar sekunder, item nonaktif |
+| `border` | `#223044` | Garis pemisah, border card/badge dekoratif |
+| `control-border` | `#52657f` | Border input, button outline, tombol menu (kontras ≥3:1) |
+| `foreground` | `#f4f7fb` | Teks utama |
+| `muted` | `#94a3b8` | Teks sekunder/metadata, placeholder |
+| `primary` | `#34d399` | Aksi utama, tautan aktif |
+| `secondary` | `#263449` | Aksi sekunder |
+| `success` | `#34d399` | Status sehat/berhasil |
+| `warning` | `#fbbf24` | Status degraded/peringatan |
+| `danger` | `#fb7185` | Error, aksi destruktif |
+| `ring` | `#34d399` | Focus ring |
 
 Token turunan: `primary-hover`, `primary-foreground`, `secondary-hover`,
 `secondary-foreground`, dan pasangan `*-foreground` untuk success/warning/
-danger. Kontras pasangan teks/latar dijaga untuk keterbacaan di kedua tema:
-placeholder memakai `text-muted` penuh dan border kontrol memakai
-`control-border` agar memenuhi batas WCAG AA (4.5:1 teks, 3:1 komponen UI).
+danger. Kontras pasangan teks/latar dijaga untuk keterbacaan pada palet gelap:
+`foreground`/`muted`/`primary`/`warning`/`danger` terhadap `surface` berada di
+atas WCAG AA (4.5:1), `control-border` terhadap `surface` ≥3:1, dan
+`primary-foreground` terhadap `primary` 7,6:1. `body` memakai latar gelap dengan
+gradien radial halus; `::selection` memakai aksen primary transparan.
 
 **Tipografi dan spacing**
 
@@ -138,9 +146,9 @@ padding saat fokus. Animasi dan smooth scroll dinonaktifkan saat
 
 | Rentang | Layout |
 |---------|--------|
-| Mobile `<640px` | Header dengan brand, tombol tema, tombol menu; panel navigasi disclosure di bawah header; konten 1 kolom, padding 16px; judul halaman 24px |
+| Mobile `<640px` | Header dengan brand, badge sesi, dan tombol menu; panel navigasi disclosure di bawah header; konten 1 kolom, padding 16px; judul halaman 24px |
 | Tablet `640–1023px` | Header dan panel menu yang sama; grid konten dapat 2 kolom; padding 24px; judul halaman 24px |
-| Desktop `≥1024px` (`lg`) | Sidebar sticky 16rem tampil permanen, tombol menu disembunyikan; konten maksimal 80rem, padding 32px; judul halaman 30px dan section title 24px |
+| Desktop `≥1024px` (`lg`) | Sidebar sticky 17rem tampil permanen, tombol menu disembunyikan; konten maksimal 80rem, padding 32px; judul halaman 30px dan section title 24px |
 
 Shell layout ada di `frontend/src/layouts/RootLayout.tsx`, berisi skip link
 ke `#main-content` (dengan `scroll-mt-20` agar target tidak tertutup header
@@ -168,12 +176,9 @@ mengembalikan fokus ke tombol menu. Elemen lebar seperti grid/kartu memakai
   `warning`, `danger`, opsi dot status.
 - `components/ui/PageHeader.tsx`: eyebrow, judul halaman, deskripsi, dan slot
   aksi.
-- `components/ThemeToggle.tsx` + `hooks/useTheme.ts`: toggle light/dark,
-  menyimpan preferensi di `localStorage` key `dataflow-theme`. Tanpa
-  preferensi tersimpan, tema awal mengikuti `prefers-color-scheme`; skrip
-  inline kecil di `index.html` menerapkan class sebelum paint untuk mencegah
-  kilatan tema dan tetap memakai fallback `prefers-color-scheme` bila storage
-  diblokir. Tombol toggle tidak menimpa padding ukuran tombol.
+- `components/ui/Pagination.tsx`: footer pagination bersama untuk Records dan
+  Users (info halaman, tombol Sebelumnya/Berikutnya, `nav` berlabel, status
+  memuat halaman).
 - `components/HealthStatusCard.tsx`: memakai Card (`as="section"`)/Badge/Button
   dan token; membedakan error jaringan ("Backend tidak terhubung") dari
   respons HTTP 503 backend hidup dengan database unavailable ("Degraded"),
@@ -188,15 +193,17 @@ mengembalikan fokus ke tombol menu. Elemen lebar seperti grid/kartu memakai
 
 **Keputusan UI/UX**
 
-- Tidak menambah library UI, ikon, atau tema; CSS variables Tailwind v4 +
-  React sudah cukup dan menjaga bundle tetap kecil.
-- Default tema mengikuti preferensi sistem, termasuk saat `localStorage` tidak
-  tersedia; pilihan pengguna tersimpan lokal dan diterapkan sebelum render
-  pertama.
+- Tidak menambah library UI, ikon, chart, atau tema; CSS variables Tailwind v4
+  + React + SVG/CSS sudah cukup dan menjaga bundle tetap kecil.
+- Dark-only: satu palet gelap tanpa percabangan tema atau skrip pre-paint;
+  `index.html` hanya menetapkan `color-scheme: dark` dan `theme-color`.
 - Navigasi mobile/tablet memakai disclosure panel sederhana (bukan overlay
   berat) yang tetap dapat diakses keyboard dan screen reader.
+- Ikon memakai SVG inline ringan di komponen yang membutuhkan; tidak ada
+  dependency ikon eksternal.
 - Halaman foundation dibatasi sebagai demonstrasi komponen; fitur data
-  berikutnya akan memakai komponen dan token yang sama.
+  berikutnya akan memakai komponen dan token yang sama (Stage 7 semula
+  mendukung light/dark; Stage 15 menyederhanakannya menjadi dark-only).
 
 #### Autentikasi Frontend (Stage 8)
 
@@ -229,20 +236,20 @@ mengembalikan fokus ke tombol menu. Elemen lebar seperti grid/kartu memakai
   - `/` → redirect ke `/app` (sudah login) atau `/login` (belum).
   - `/login` dan `/register` → `PublicOnlyRoute`; pengguna terautentikasi
     dialihkan ke `/app`.
-  - `/app` dan `/foundation` → `ProtectedRoute`; pengguna belum login
-    dialihkan ke `/login`.
+  - `/app`, `/records`, dan `/foundation` → `ProtectedRoute`; pengguna belum
+    login dialihkan ke `/login`.
   - `/users` → `RoleRoute allowedRoles={['admin']}` di dalam
     `ProtectedRoute`; non-admin dialihkan ke `/app` (otorisasi tetap
     ditegakkan backend).
   - Selama status `checking`, ditampilkan state "Memeriksa sesi..." sehingga
     tidak terjadi flicker atau infinite redirect.
 - `layouts/AuthLayout.tsx` dipakai halaman login/register dan 404 (header brand
-  + theme toggle, card terpusat `max-w-md`). `layouts/RootLayout.tsx` adalah
-  shell area terproteksi: sidebar desktop, menu mobile/tablet yang tetap
+  + indikator "Akses aman", card terpusat `max-w-md`). `layouts/RootLayout.tsx`
+  adalah shell area terproteksi: sidebar desktop, menu mobile/tablet yang tetap
   mendukung Escape/resize, panel akun berisi email, badge role, dan tombol
-  Keluar. `AppNavigation` menampilkan tautan **Records** untuk semua role dan
-  **Manajemen Pengguna** hanya untuk admin; galeri komponen tidak muncul di
-  navigasi utama.
+  Keluar. `AppNavigation` menampilkan tautan **Dashboard** dan **Records** untuk
+  semua role, serta **Manajemen Pengguna** hanya untuk admin; galeri komponen
+  tidak muncul di navigasi utama.
 - `pages/LoginPage.tsx` dan `pages/RegisterPage.tsx` memakai `Card`, `Input`,
   `Button`, dan `FormAlert`. Validasi klien mencakup email (trim, lowercase,
   maks 254) dan password register 8–72 byte serta konfirmasi password; error
@@ -282,13 +289,16 @@ mengembalikan fokus ke tombol menu. Elemen lebar seperti grid/kartu memakai
   kosong atau belum valid; status "Menerapkan pencarian..." tampil selama
   menunggu debounce, dan reset filter mengosongkan search/kategori/status
   tanpa mengubah sort/order.
-- `components/records/RecordsTable.tsx`: tabel semantik dengan caption
-  `sr-only`, header `scope="col"`, kolom Kode (format `code` monospace), Nama,
-  Kategori (label Indonesia), Status (`Badge` dengan warna/dot), Nominal
+- `components/records/RecordsTable.tsx`: mulai Stage 15 menampilkan dua
+  representasi data yang saling menggantikan: kartu daftar (`ul`) pada layar
+  `<768px` dan tabel semantik pada `≥768px`. Tabel memakai caption `sr-only`,
+  header `scope="col"`, kolom Kode (format `code` monospace), Nama, Kategori
+  (label Indonesia), Status (`Badge` dengan warna/dot), Nominal
   (`Rp 1.234,56`, `tabular-nums`, rata kanan), dan Tanggal dibuat
-  (`Intl.DateTimeFormat('id-ID')` di dalam `<time dateTime>`). Wrapper
-  `overflow-x-auto` memiliki `role="region"`, `aria-label`, `tabIndex={0}` dan
-  `min-w-[52rem]` pada tabel sehingga mobile tidak overflow halaman.
+  (`Intl.DateTimeFormat('id-ID')` di dalam `<time dateTime>`). Wrapper tabel
+  memakai `overflow-x-auto` internal dengan `role="region"`, `aria-label`,
+  `tabIndex={0}`, dan `min-w-[46rem]`; `RecordsTableSkeleton` juga memiliki
+  varian kartu mobile dan tabel desktop.
 - Info jumlah data: `Menampilkan N data di halaman X (batas 20/halaman) · ...`
   dengan `role="status"`/`aria-live="polite"`, badge Halaman/jumlah data,
   badge "Hanya baca", serta state `Memuat data records...` / `Data records
@@ -299,9 +309,10 @@ mengembalikan fokus ke tombol menu. Elemen lebar seperti grid/kartu memakai
   (`refetch`, tanpa retry otomatis).
 - `components/ui/Select.tsx`: komponen select design-system dengan label,
   hint/error, `aria-describedby`, dan focus ring yang sama dengan `Input`.
-- `router.tsx`: `/app` memakai `RecordsPage`; `AppNavigation` menautkan
-  **Records** dan (khusus admin) **Manajemen Pengguna**; `FoundationPage` tetap
-  di `/foundation` tanpa tautan navigasi.
+- `router.tsx`: `/records` memakai `RecordsPage` (sejak Stage 15; `/app`
+  menjadi `DashboardPage`); `AppNavigation` menautkan **Dashboard**, **Records**,
+  dan (khusus admin) **Manajemen Pengguna**; `FoundationPage` tetap di
+  `/foundation` tanpa tautan navigasi.
 
 #### RBAC & Manajemen Pengguna (Stage 14)
 
@@ -350,15 +361,100 @@ mengembalikan fokus ke tombol menu. Elemen lebar seperti grid/kartu memakai
   `hooks/useUsers.ts` memakai query key `['users', limit, cursor]` dan mutation
   yang memperbarui cache `['auth', 'me']` bila user saat ini diubah lalu
   menginvalidasi daftar user.
-- `pages/UsersPage.tsx` menampilkan tabel Email (penanda "Anda"), Peran saat
-  ini, Terdaftar, dan kontrol ubah role + tombol Simpan per baris; memakai
-  stack cursor di memori untuk Sebelumnya/Berikutnya, skeleton, empty state,
-  error + retry, feedback sukses/error, serta komponen `Select` yang mendapat
-  opsi `hideLabel` untuk label aksesibel `sr-only`.
-- Setelah admin menurunkan role dirinya sendiri, cache auth diperbarui dan
-  `RoleRoute`/navigasi langsung menyembunyikan halaman admin; backend juga
-  sudah menolak request berikutnya. `AppNavigation` dan panel akun membaca role
-  dari `useAuth()`.
+- `pages/UsersPage.tsx` menampilkan data user dengan kartu mobile (`<768px`) dan
+  tabel desktop (`≥768px`): Email (penanda "Anda"), Peran saat ini, Terdaftar,
+  dan kontrol ubah role + tombol Simpan per baris; memakai stack cursor di
+  memori untuk Sebelumnya/Berikutnya, skeleton, empty state, error + retry,
+  feedback sukses/error, notice batasan Admin, serta komponen `Select` yang
+  mendapat opsi `hideLabel` untuk label aksesibel `sr-only`.
+- Setelah admin menurunkan role dirinya sendiri, dialog `window.confirm`
+  menjelaskan pencabutan akses Admin; setelah dikonfirmasi cache auth
+  diperbarui dan `RoleRoute`/navigasi langsung menyembunyikan halaman admin;
+  backend juga sudah menolak request berikutnya. `AppNavigation` dan panel akun
+  membaca role dari `useAuth()`.
+
+#### Dashboard SaaS, Dark-only & Polish UI (Stage 15)
+
+**Kontrak endpoint dashboard**
+
+| Aksi | Request | Respons sukses | Error relevan |
+|---|---|---|---|
+| Ringkasan dashboard | `GET /api/v1/dashboard` + Bearer | `200 { data: { summary, categories, statuses, recent_records } }` | `401 UNAUTHORIZED`, `403 FORBIDDEN` (role tidak dikenal), `500 INTERNAL_ERROR` tanpa detail internal |
+
+- Semua role terautentikasi (`admin`, `operator`, `viewer`) boleh membaca
+  dashboard; otorisasi memakai `requireAuth` + `requireRole` yang sama dengan
+  records. Tidak ada data sensitif/user di respons.
+- `summary`: `{ total, active, inactive, pending }`. `categories`: 8 bucket
+  tetap berurutan (`electronics`, `fashion`, `home`, `books`, `sports`, `toys`,
+  `food`, `health`) berisi `{ category, count }`. `statuses`: 3 bucket tetap
+  (`active`, `inactive`, `pending`) berisi `{ status, count }`. `recent_records`:
+  maksimal 5 record dengan bentuk `RecordItem` yang sama dengan list records.
+- Bucket dengan count 0 tetap dikembalikan agar chart dan daftar stabil.
+
+**Agregasi dan performa**
+
+- Summary + distribusi dihitung dengan satu query parameterized
+  `SELECT category, status, count(*) FROM records GROUP BY category, status`
+  (20 baris hasil) lalu diagregasi di Go menjadi 8 kategori + 3 status.
+- Hasil agregat di-cache in-memory per proses selama 5 menit
+  (`dashboardCacheTTL`) dengan single-flight dependency-free (mutex hanya
+  melindungi state cache/flight, query dijalankan di luar lock). Request
+  bersamaan berbagi satu flight; waiter menunggu channel hasil sambil
+  menghormati `ctx.Done()`, memeriksa ulang cache setelah bangun, dan tidak
+  memakai ulang hasil gagal/dibatalkan. Hasil sukses di-cache sebagai salinan
+  defensif; query gagal atau context selesai tidak mengisi cache. Tidak ada
+  Redis/worker/materialized view/tabel baru.
+- `recent_records` selalu dibaca live dari database lewat `Service.List`
+  (`ORDER BY created_at DESC, id DESC LIMIT 5`) sehingga memakai indeks
+  `records_created_at_id_idx`; tidak ikut di-cache.
+- Handler memakai timeout 15 detik (`dashboardQueryTimeout`) karena agregasi
+  pertama saat cache disk dingin bisa lama; handler records tetap 3 detik.
+  Client dashboard memberi timeout per-request 25 detik
+  (`DASHBOARD_TIMEOUT_MS`) tanpa menaikkan timeout global `apiClient` 10 detik.
+  Error timeout (`ECONNABORTED`/`ETIMEDOUT`) dan pembatalan (`ERR_CANCELED`)
+  dinormalisasi menjadi kode `TIMEOUT`/`CANCELED`.
+- Bukti ukur read-only pada `dataflow_benchmark` (1.500.000 record,
+  `EXPLAIN (ANALYZE, BUFFERS, TIMING)`):
+  - Agregasi `GROUP BY category, status`: Parallel Seq Scan + HashAggregate,
+    cache disk hangat **2.968 ms**; kondisi cache disk dingin **8.973 ms**
+    (18.963 buffer read). Rencana alternatif index-only scan dengan
+    `enable_seqscan=off` justru **8.464 ms** (CPU acak lebih tinggi), sehingga
+    rencana seq scan dipertahankan.
+  - Query 5 record terbaru: Index Scan `records_created_at_id_idx`,
+    **0.340 ms** (8 buffer hit).
+  - Konsekuensi: request pertama setelah proses start/cache kedaluwarsa dapat
+    memakan beberapa detik; request berikutnya dalam jendela TTL hanya membaca
+    cache + query recent yang sub-milidetik. Target list records ≤3 detik tidak
+    berubah dan tidak diukur ulang di sini.
+
+**Frontend**
+
+- `services/dashboard.ts` memanggil `apiClient.get('/api/v1/dashboard')` dengan
+  timeout 25 detik dan mengembalikan `response.data.data`;
+  `hooks/useDashboard.ts` memakai query key `['dashboard']`, meneruskan
+  `AbortSignal`, `retry: false`. Tidak ada polling atau state manager tambahan.
+- `pages/DashboardPage.tsx` menampilkan PageHeader, badge "Statistik di-cache 5
+  menit", tautan ke `/records`, empat kartu ringkasan
+  (Total/Aktif/Nonaktif/Menunggu dengan persentase), `StatusDistributionCard`
+  (donut SVG dengan `role="img"` dan label aksesibel),
+  `CategoryDistributionCard` (bar CSS dengan lebar proporsional), dan kartu
+  "Record terbaru" yang memakai `RecordsTable` (5 record, selalu live).
+  Tersedia skeleton, error + retry manual, dan empty state; angka dan
+  persentase diformat `id-ID` lewat `utils/dashboard.ts`.
+- Records dan Users memakai kartu mobile di `<768px` (bukan tabel yang
+  diperkecil) dan tabel desktop di `≥768px`; tabel desktop tetap memiliki
+  wrapper scroll internal yang focusable untuk layar sempit di atas breakpoint.
+- RootLayout/AuthLayout tidak lagi memiliki ThemeToggle; `ThemeToggle.tsx`,
+  `useTheme.ts`, `dataflow-theme`, `.dark`, dan skrip tema di `index.html`
+  dihapus. Navigasi role-aware: Dashboard + Records untuk semua role,
+  Manajemen Pengguna khusus admin.
+- Verifikasi browser headless Firefox pada viewport 640/768/1024/1440 px dan
+  simulasi viewport 375 CSS px (iframe 375×812; Firefox headless di mesin ini
+  membatasi lebar jendela native minimum 500 px): login/register, dashboard,
+  records (termasuk pagination halaman 2 dan kembali), users, menu mobile,
+  role-aware redirect viewer, serta konfirmasi self-demotion. Semua halaman
+  tanpa horizontal overflow, chart tampil dan resize, tabel/kartu berganti
+  sesuai breakpoint, dan label select aksesibel.
 
 ### Backend (Go + Gin + pgx)
 - Backend Stage 1–5 sudah berjalan: entrypoint `cmd/api`, migrasi
@@ -367,6 +463,13 @@ mengembalikan fokus ke tombol menu. Elemen lebar seperti grid/kartu memakai
   (whitelist role + `ErrInvalidRole`/`ErrLastAdmin`),
   `internal/httpapi/users.go` (handler list/ubah role + validasi cursor user),
   dan middleware `requireRole` di `internal/httpapi/middleware.go`.
+- Stage 15 menambahkan `internal/records/dashboard.go` (tipe hasil, agregasi
+  `buildDashboardStats`, cache TTL 5 menit dengan single-flight, query agregat
+  + recent) dan `internal/httpapi/dashboard.go` (handler `/api/v1/dashboard`
+  dengan timeout 15 detik, normalisasi slice `[]`, dan error JSON aman), tanpa
+  migrasi/index/tabel baru. Test mencakup cache/TTL, kegagalan query,
+  single-flight konkuren, pembatalan/deadline waiter, pembatalan/timeout
+  query, deadline/cancellation handler, dan normalisasi slice.
 - Struktur ringan: `cmd/api` untuk entrypoint, `internal/` untuk handler,
   service, repository, middleware, config.
 - Satu proses API. Tanpa worker terpisah; generator data dijalankan sebagai
@@ -463,9 +566,10 @@ melakukan pekerjaan yang tumbuh linear tanpa batas pada tiap request**.
 - Tidak ada secret di repository; sediakan `.env.example` tanpa nilai asli.
 - Error internal tidak dibocorkan ke response; login gagal memakai pesan
   generik.
-- Semua endpoint `/api/v1/records`, `/api/v1/auth/me`, dan `/api/v1/users*`
-  wajib Bearer token. `/api/v1/records` dapat diakses semua role
-  terautentikasi (`admin`/`operator`/`viewer`); `/api/v1/users` dan
+- Semua endpoint `/api/v1/records`, `/api/v1/dashboard`, `/api/v1/auth/me`,
+  dan `/api/v1/users*` wajib Bearer token. `/api/v1/records` dan
+  `/api/v1/dashboard` dapat diakses semua role terautentikasi
+  (`admin`/`operator`/`viewer`); `/api/v1/users` dan
   `PATCH /api/v1/users/:id/role` hanya `admin` (`403 FORBIDDEN` untuk role
   lain, `401 UNAUTHORIZED` untuk token tidak valid/tanpa token).
 - Otorisasi RBAC memakai role dari database yang dimuat ulang pada setiap
@@ -532,8 +636,8 @@ melakukan pekerjaan yang tumbuh linear tanpa batas pada tiap request**.
 
 Sudah diputuskan (detail di `docs/mvp-design.md`):
 - Satu tabel `records` bersama, tanpa `datasets`/FK, read-only, kolom tetap.
-- Endpoint: health, register, login, me, list records, serta RBAC admin-only
-  untuk list user dan ubah role.
+- Endpoint: health, register, login, me, list records, dashboard overview, serta
+  RBAC admin-only untuk list user dan ubah role.
 - Role `admin`/`operator`/`viewer` per user dari database; semua role membaca
   records; manajemen user hanya admin; admin terakhir dilindungi.
 - Keyset pagination tanpa total count; search trigram nama; filter

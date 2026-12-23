@@ -6,7 +6,7 @@ dan mencapai target performa 1,5 juta record ≤ 3 detik.
 
 Rancangan teknis MVP dan database: `docs/mvp-design.md`.
 
-## Status Implementasi (2026-12-22)
+## Status Implementasi (2026-12-23)
 
 - **Backend Stage 1–5 selesai:** fondasi Go + Gin + pgx, migrasi PostgreSQL,
   autentikasi JWT, generator 1,5 juta record, indeks, dan API
@@ -44,6 +44,7 @@ Rancangan teknis MVP dan database: `docs/mvp-design.md`.
   saat query berubah, skeleton/loading, empty state, error + retry, info jumlah
   data per halaman, serta layout responsif 375–1440 px dengan scroll tabel
   internal. `AppHomePage` dihapus; `FoundationPage` tetap di `/foundation`.
+  Sejak Stage 15, Records menempati `/records` dan `/app` menjadi Dashboard.
 - **Backend Stage 9.1 selesai (Records Query Optimasi):** sorting `amount`
   menggunakan kolom `NUMERIC` (`records.amount`, bukan teks) dengan alias
   output `amount::text AS amount_text` agar pengurutan numerik dan presisi
@@ -92,6 +93,27 @@ Rancangan teknis MVP dan database: `docs/mvp-design.md`.
   lewat `BOOTSTRAP_ADMIN_EMAIL`, serta frontend role-aware dengan halaman
   Manajemen Pengguna `/users`. Semua role tetap dapat membaca records. Test
   unit/middleware/integration dan frontend checks lolos.
+- **Stage 15 selesai (Dashboard SaaS & Redesign Dark-only):** frontend
+  dark-only tanpa toggle tema/`useTheme`/skrip pre-paint; `/app` menjadi
+  Dashboard berbasis `GET /api/v1/dashboard` (summary total/active/inactive/
+  pending, distribusi 8 kategori, distribusi 3 status, 5 record terbaru) dengan
+  chart SVG/CSS tanpa library chart; `/records` mempertahankan cursor
+  pagination/search/filter/sort; `/users` tetap admin-only dengan konfirmasi
+  self-demotion. Records/Users memakai kartu mobile `<768px` dan tabel desktop
+  `≥768px`. Handler dashboard memakai query `GROUP BY category, status` +
+  cache in-memory TTL 5 menit, recent live via indeks `created_at`, timeout 15
+  detik (bukti EXPLAIN ANALYZE: agregat hangat 2,968 s / disk dingin 8,973 s,
+  recent 0,340 ms). Audit browser 375/640/768/1024/1440 px lolos tanpa overflow
+  horizontal; test Go, typecheck, lint, dan build frontend lolos.
+- **Stage 15.1 selesai (Dashboard Audit Fixes):** timeout dashboard client 25
+  detik (timeout global tetap 10 detik) dengan normalisasi `TIMEOUT`/`CANCELED`;
+  cache agregat memakai single-flight tanpa memegang lock saat query, waiter
+  menghormati cancellation/deadline, dan query gagal/dibatalkan tidak mengisi
+  cache; border kontrol memakai token kontras penuh ≥3:1; respons dashboard
+  menormalkan slice `nil` menjadi array; copy cache/record terbaru diperjelas;
+  warna dekoratif memakai token semantik; test service/handler dan test
+  frontend timeout ditambahkan. Semua verifikasi Go (termasuk `-race`) dan
+  frontend lolos.
 - **Belum dikerjakan:** deployment produksi (systemd/manual).
 
 ## Fase 0 — Fondasi & Persiapan (selesai)
@@ -178,14 +200,16 @@ teridentifikasi beserta rencana optimasinya.
 - [x] Stage 7.1 — accessibility & UI polish: kontras placeholder/border
       kontrol, offset skip link, hint/error input, reset menu mobile, `Card`
       default `div` + opsi `section`, fallback tema sistem saat storage
-      tidak tersedia, custom variant `dark`, dan pembersihan token.
+      tidak tersedia, custom variant `dark`, dan pembersihan token (Stage 15
+      menyederhanakan frontend menjadi dark-only dan menghapus mekanisme tema).
 - [x] Stage 8 — authentication UI & frontend integration: halaman login/register,
       validasi klien, loading/error, pencegahan submit ganda, integrasi
       register/login/me, auth state terpusat, token di `sessionStorage`,
       pemeriksaan sesi `/me` saat load, protected route, redirect pengguna
       terautentikasi, logout, dan penanganan 401. Setelah login diarahkan ke
-      `/app` (kini halaman Records, lihat Stage 9); `FoundationPage` di
-      `/foundation` sebagai referensi tanpa tautan navigasi.
+      `/app` (pada Stage 9 menjadi Records; sejak Stage 15 `/app` adalah
+      Dashboard dan Records di `/records`); `FoundationPage` di `/foundation`
+      sebagai referensi tanpa tautan navigasi.
 - [x] Stage 9 — Records UI & data integration: halaman `/app` berisi tabel
       Kode/Nama/Kategori/Status/Nominal/Tanggal dibuat dari
       `GET /api/v1/records`, search kode persis atau nama substring dengan
@@ -248,3 +272,27 @@ semua test lolos, dan laporan performa tersedia.
 - [x] Test unit, middleware, integration RBAC (termasuk perubahan role
       langsung berlaku) dan verifikasi frontend typecheck/lint/build.
 - [x] Dokumentasi arsitektur, MVP design, demo guide, dan AGENTS diperbarui.
+
+## Fase 9 — Dashboard SaaS & Redesign Dark-only (Stage 15)
+- [x] Jadikan frontend dark-only: hapus `ThemeToggle`, `useTheme`, key
+  `dataflow-theme`, skrip pre-paint di `index.html`, dan `.dark`; perbarui token
+  semantik gelap di `frontend/src/styles/index.css`.
+- [x] Backend `GET /api/v1/dashboard` (auth semua role) dengan satu query
+  `GROUP BY category, status`, cache in-memory TTL 5 menit, recent 5 record
+  live via `Service.List`/indeks `created_at`, timeout 15 detik, error JSON
+  aman, dan unit/integration test.
+- [x] Frontend dashboard `/app`: kartu summary, donut status SVG, bar kategori
+  CSS, recent records, skeleton/error/empty state, hook TanStack Query
+  `['dashboard']`.
+- [x] Routing baru `/app` (Dashboard), `/records` (Records), `/users` (Users
+  admin), `/foundation` (referensi); navigasi role-aware diperbarui.
+- [x] Polish Records/Users: kartu mobile `<768px` + tabel desktop `≥768px`,
+  `Pagination` bersama, notice admin, konfirmasi self-demotion tetap ada,
+  kontrak cursor/search/filter/sort dan RBAC tidak berubah.
+- [x] Audit responsif 375/640/768/1024/1440 px dan aksesibilitas kontrol;
+  verifikasi typecheck/lint/build, Go test termasuk `-race`, vet/build, serta
+  `EXPLAIN (ANALYZE, BUFFERS)` read-only pada dataflow_benchmark.
+- [x] Stage 15.1: perbaiki temuan audit dashboard (timeout client 25 detik,
+  single-flight cache, kontras border kontrol, normalisasi slice, copy cache,
+  token semantik, dan test service/handler/frontend).
+- [x] Perbarui AGENTS, architecture, MVP design, roadmap, dan demo guide.

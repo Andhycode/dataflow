@@ -163,7 +163,7 @@ export function FoundationPage() {
       <Section
         id="colors"
         title="Warna & Status"
-        description="Token warna semantik berubah otomatis antara mode terang dan gelap; kontras teks dan latar dijaga untuk keterbacaan."
+        description="Token warna semantik dark-only; kontras teks, kontrol, dan latar dijaga untuk keterbacaan."
       >
         <Card className="space-y-6 p-5 sm:p-6">
           <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
@@ -294,7 +294,7 @@ export function FoundationPage() {
               Card dasar
             </h3>
             <p className="mt-2 text-body text-muted">
-              Card memakai surface, border, radius, dan shadow yang konsisten di kedua tema.
+              Card memakai surface, border, radius, dan shadow yang konsisten di seluruh halaman.
             </p>
             <p className="mt-4 text-meta text-muted">Diperbarui 21 Desember 2026</p>
           </Card>
@@ -338,7 +338,7 @@ export function FoundationPage() {
               title: 'Mobile',
               range: '< 640px',
               description:
-                'Header dengan tombol menu, konten satu kolom, dan padding 16px.',
+                'Header dengan tombol menu, konten satu kolom, kartu tabel mobile, dan padding 16px.',
             },
             {
               title: 'Tablet',
@@ -350,7 +350,7 @@ export function FoundationPage() {
               title: 'Desktop',
               range: '≥ 1024px',
               description:
-                'Sidebar 16rem tampil permanen, konten dibatasi lebar 80rem, padding 32px.',
+                'Sidebar 17rem tampil permanen, konten dibatasi lebar 80rem, padding 32px.',
             },
           ].map((item) => (
             <Card key={item.title} className="p-5">

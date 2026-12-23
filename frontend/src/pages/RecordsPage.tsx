@@ -200,7 +200,12 @@ export function RecordsPage() {
         onResetFilters={handleResetFilters}
       />
 
-      <Card as="section" aria-labelledby="records-list-title" className="overflow-hidden">
+      <Card
+        as="section"
+        aria-labelledby="records-list-title"
+        aria-busy={isFetching && !isPending}
+        className="overflow-hidden"
+      >
         <div className="flex flex-col gap-3 border-b border-border px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
           <div className="min-w-0">
             <h2 id="records-list-title" className="text-card-title font-semibold text-foreground">

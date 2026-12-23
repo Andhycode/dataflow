@@ -56,7 +56,7 @@ export function RecordsFilterPanel({
             Pencarian &amp; filter
           </h2>
           <p className="mt-1 text-label text-muted">
-            Pencarian, filter, dan urutan diterapkan langsung ke API records.
+            Pencarian kode atau nama, filter kategori/status, dan urutan langsung ke API records.
           </p>
         </div>
         {hasActiveFilters ? (
@@ -66,7 +66,7 @@ export function RecordsFilterPanel({
         ) : null}
       </div>
 
-      <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <div className="min-w-0 space-y-1.5 sm:col-span-2 xl:col-span-4">
           <Input
             label="Cari record"

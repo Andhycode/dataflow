@@ -38,7 +38,7 @@ export function Select({
           aria-invalid={error ? true : undefined}
           aria-describedby={describedBy}
           className={cn(
-            'focus-ring h-10 w-full appearance-none rounded-md border border-control-border bg-surface py-0 pl-3 pr-9 text-body text-foreground transition-colors disabled:cursor-not-allowed disabled:bg-surface-muted disabled:opacity-70',
+            'focus-ring h-10 w-full appearance-none rounded-lg border border-control-border bg-background/60 py-0 pl-3 pr-9 text-body text-foreground transition-colors hover:border-control-border disabled:cursor-not-allowed disabled:bg-surface-muted disabled:opacity-70',
             error && 'border-danger',
             className,
           )}

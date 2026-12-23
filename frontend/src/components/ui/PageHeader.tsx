@@ -9,7 +9,7 @@ interface PageHeaderProps {
 
 export function PageHeader({ eyebrow, title, description, actions }: PageHeaderProps) {
   return (
-    <header className="flex flex-col gap-5 border-b border-border pb-7 sm:flex-row sm:items-end sm:justify-between">
+    <header className="flex flex-col gap-5 border-b border-border/80 pb-6 sm:flex-row sm:items-end sm:justify-between sm:pb-7">
       <div className="min-w-0">
         {eyebrow ? (
           <p className="text-meta font-semibold uppercase tracking-[0.16em] text-primary">
@@ -20,7 +20,9 @@ export function PageHeader({ eyebrow, title, description, actions }: PageHeaderP
           {title}
         </h1>
         {description ? (
-          <p className="mt-3 max-w-3xl text-body text-muted lg:text-body-lg">{description}</p>
+          <p className="mt-3 max-w-3xl text-body leading-6 text-muted lg:text-body-lg lg:leading-7">
+            {description}
+          </p>
         ) : null}
       </div>
       {actions ? <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div> : null}

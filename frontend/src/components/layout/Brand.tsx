@@ -10,19 +10,17 @@ export function Brand({ onNavigate, subtitle }: BrandProps) {
     <Link
       to="/"
       onClick={onNavigate}
-      className="focus-ring inline-flex min-w-0 items-center gap-3 rounded-md"
+      className="focus-ring inline-flex min-w-0 items-center gap-3 rounded-lg"
       aria-label="DataFlow — ke beranda"
     >
-      <span className="grid size-9 shrink-0 place-items-center rounded-md bg-primary text-label font-bold text-primary-foreground">
+      <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-gradient-to-br from-primary to-primary-hover text-meta font-bold tracking-tight text-primary-foreground shadow-[0_8px_20px_-8px_color-mix(in_srgb,var(--df-primary)_75%,transparent)]">
         DF
       </span>
       <span className="min-w-0">
-        <span className="block truncate text-label font-semibold tracking-wide text-foreground">
+        <span className="block truncate text-body font-semibold tracking-tight text-foreground">
           DataFlow
         </span>
-        {subtitle ? (
-          <span className="block truncate text-meta text-muted">{subtitle}</span>
-        ) : null}
+        {subtitle ? <span className="block truncate text-meta text-muted">{subtitle}</span> : null}
       </span>
     </Link>
   );

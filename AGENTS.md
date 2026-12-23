@@ -23,7 +23,7 @@ response API yang cepat.
 | Testing   | Go `testing` dan k6                            |
 | Runtime   | Native di Linux, **tanpa Docker**              |
 
-## Status Implementasi (dicek 2026-12-22)
+## Status Implementasi (dicek 2026-12-23)
 
 - **Backend Stage 1–5 selesai:** fondasi Go + Gin + pgx, migrasi PostgreSQL,
   autentikasi JWT, generator 1,5 juta record, indeks, dan API
@@ -32,9 +32,10 @@ response API yang cepat.
   Tailwind CSS di `frontend/`, routing dasar, layout, Axios API client,
   TanStack Query untuk health check, serta proxy Vite `/api` dan `/healthz`.
 - **Frontend Stage 7 selesai:** design system Tailwind CSS v4 (token warna
-  semantik light/dark, skala tipografi, spacing, radius, shadow, focus ring),
-  komponen dasar reusable, shell layout responsif (sidebar desktop, menu
-  mobile/tablet), dan halaman foundation sebagai galeri komponen.
+  semantik, skala tipografi, spacing, radius, shadow, focus ring), komponen
+  dasar reusable, shell layout responsif (sidebar desktop, menu
+  mobile/tablet), dan halaman foundation sebagai galeri komponen. Semula
+  light/dark; sejak Stage 15 frontend dark-only.
 - **Frontend Stage 7.1 selesai (Accessibility & UI Polish):** kontras
   placeholder dan border kontrol, offset skip link, hint/error input, reset
   menu mobile, `Card` default `div` dengan opsi `as="section"`, fallback tema
@@ -47,7 +48,7 @@ response API yang cepat.
   sama; auth state terpusat dengan token JWT di `sessionStorage`; pemeriksaan
   sesi `/me` saat aplikasi dimuat; protected route dan redirect pengguna
   terautentikasi; logout; serta penanganan 401 global. Setelah login pengguna
-  diarahkan ke `/app` (kini halaman Records, lihat Stage 9). `FoundationPage`
+  diarahkan ke `/app` (kini Dashboard, lihat Stage 15). `FoundationPage`
   tetap tersedia di `/foundation` sebagai referensi pengujian tanpa tautan di
   navigasi utama.
 - **Frontend Stage 9 selesai (Records UI & Data Integration):** `/app` kini
@@ -61,7 +62,8 @@ response API yang cepat.
   memori. Perubahan filter/search/sort/order mereset pagination; query key
   membedakan seluruh parameter; tidak memakai `OFFSET`, `COUNT(*)`, atau data
   dummy. `AppHomePage` dihapus dan navigasi utama menjadi Records;
-  `FoundationPage` tetap di `/foundation` tanpa tautan navigasi.
+  `FoundationPage` tetap di `/foundation` tanpa tautan navigasi. Sejak Stage 15,
+  Records menempati `/records` (bukan lagi `/app`).
 - **Stage 11 selesai (Performance & Load Testing k6):** k6 v2.4.0 dipasang
   (binary resmi native, tanpa Docker). Skrip reproduzibel di `testing/k6/`
   (`dataflow-load.js`, `run.sh`) memakai skenario login + records dengan
@@ -110,6 +112,23 @@ response API yang cepat.
   sesi pada 401; semua role tetap dapat membaca `/api/v1/records`. Test
   unit/middleware/integration (termasuk konkurensi admin terakhir) backend dan
   `npm run typecheck`/`lint`/`build` frontend lolos.
+- **Stage 15 selesai (Dashboard SaaS & Redesign Dark-only):** frontend kini
+  dark-only; toggle tema terang/gelap, `useTheme`, dan skrip tema di `index.html`
+  dihapus. `/app` menjadi dashboard overview berbasis `GET /api/v1/dashboard`
+  (total/active/inactive/pending, distribusi 8 kategori, distribusi 3 status, 5
+  record terbaru) dengan chart SVG/CSS tanpa library chart; `/records` tetap
+  halaman Records dengan cursor pagination, search debounce, filter, dan sorting
+  yang sama; `/users` tetap admin-only dengan konfirmasi self-demotion. Endpoint
+  dashboard tersedia untuk semua role terautentikasi, memakai satu query
+  `GROUP BY category, status` dengan cache in-memory TTL 5 menit per proses
+  (single-flight, query di luar lock, waiter menghormati cancellation/deadline)
+  dan 5 record terbaru selalu live lewat indeks `created_at`; timeout handler 15
+  detik untuk cold aggregation dan timeout client dashboard 25 detik (timeout
+  global tetap 10 detik), dengan respons array selalu non-null. Records/Users
+  memakai kartu di `<768px` dan tabel di `≥768px`; audit browser
+  375/640/768/1024/1440 px tanpa overflow horizontal. Test service/handler
+  dashboard (cache, TTL, single-flight, cancellation/timeout, normalisasi), test
+  frontend timeout, typecheck/lint/build lolos.
 - **Belum dikerjakan:** deployment produksi (systemd/manual).
 
 ## Kondisi Environment (dicek 2026-12-19)
@@ -193,7 +212,8 @@ Catat perubahan environment penting di bagian ini bila relevan.
 - Gunakan token semantik Tailwind dan komponen `components/ui` yang sudah ada;
   jangan menambah library UI, ikon, atau tema baru tanpa kebutuhan jelas.
 - Layout responsif: mobile <640px, tablet 640–1023px, desktop ≥1024px (sidebar
-  tampil pada `lg`). Pertahankan dukungan light/dark dan navigasi keyboard.
+  tampil pada `lg`). Frontend dark-only: jaga kontras token gelap dan navigasi
+  keyboard; jangan menghidupkan kembali toggle tema tanpa kebutuhan baru.
 - Token JWT hanya disimpan di `sessionStorage` (`dataflow-auth-token`); jangan
   menyimpan password/secret. Semua request lewat `apiClient` (Axios) dan
   tangani 401 secara terpusat melalui `AuthProvider`/`notifySessionExpired`.
@@ -240,22 +260,23 @@ dataflow/
 │   ├── internal/
 │   └── migrations/   # 001_init.sql, 002_records_indexes.sql, 003_records_category_status_amount_index.sql, 004_users_rbac.sql
 └── frontend/         # React + TS + Vite + Tailwind CSS
-    ├── index.html    # pre-paint theme init
+    ├── index.html    # meta color-scheme dark
     └── src/
         ├── components/
-        │   ├── layout/   # AppNavigation, Brand
-        │   ├── records/  # RecordsFilterPanel, RecordsTable, RecordsPagination
-        │   ├── users/    # UsersTable, UsersPagination
-        │   ├── routing/  # RouteGuards (ProtectedRoute, PublicOnlyRoute, RoleRoute, HomeRedirect)
-        │   └── ui/       # Button, Input, Select, Card, Badge, PageHeader, FormAlert
-        ├── context/      # AuthProvider, authContext (useAuth)
-        ├── hooks/        # useHealthCheck, useRecords, useUsers, useTheme
-        ├── layouts/      # AuthLayout, RootLayout (shell area terproteksi)
-        ├── pages/        # LoginPage, RegisterPage, RecordsPage, UsersPage, FoundationPage, NotFoundPage
-        ├── services/     # api (Axios), auth, authSession, health, records, users
-        ├── styles/       # index.css: token & tema Tailwind v4
-        ├── types/        # tipe kontrak API
-        └── utils/        # apiError, authValidation, cn, queryClient, records, roles
+        │   ├── dashboard/ # DashboardSummaryCards, StatusDistributionCard, CategoryDistributionCard, DashboardSkeleton
+        │   ├── layout/    # AppNavigation, Brand
+        │   ├── records/   # RecordsFilterPanel, RecordsTable, RecordsPagination
+        │   ├── users/     # UsersTable, UsersPagination
+        │   ├── routing/   # RouteGuards (ProtectedRoute, PublicOnlyRoute, RoleRoute, HomeRedirect)
+        │   └── ui/        # Button, Input, Select, Card, Badge, PageHeader, FormAlert, Pagination
+        ├── context/       # AuthProvider, authContext (useAuth)
+        ├── hooks/         # useDashboard, useHealthCheck, useRecords, useUsers
+        ├── layouts/       # AuthLayout, RootLayout (shell area terproteksi)
+        ├── pages/         # DashboardPage, LoginPage, RegisterPage, RecordsPage, UsersPage, FoundationPage, NotFoundPage
+        ├── services/      # api (Axios), auth, authSession, dashboard, health, records, users
+        ├── styles/        # index.css: token dark-only Tailwind v4
+        ├── types/         # tipe kontrak API
+        └── utils/         # apiError, authValidation, cn, dashboard, queryClient, records, roles
 ```
 
 ## Perintah Umum

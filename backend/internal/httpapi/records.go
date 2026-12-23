@@ -14,9 +14,10 @@ import (
 
 const recordsQueryTimeout = 3 * time.Second
 
-// RecordsService adalah kebutuhan minimal route list records.
+// RecordsService adalah kebutuhan minimal route records dan dashboard.
 type RecordsService interface {
 	List(ctx context.Context, params records.ListParams) (records.ListResult, error)
+	Dashboard(ctx context.Context) (records.DashboardResult, error)
 }
 
 func listRecordsHandler(service RecordsService) gin.HandlerFunc {

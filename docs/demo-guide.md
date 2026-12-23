@@ -151,7 +151,7 @@ Health check tersedia di `http://127.0.0.1:8080/healthz`.
    kredensial dari dokumen; isi nilai yang Anda miliki sendiri.
 2. Buka browser ke `http://127.0.0.1:8080/login`
 3. Isi email dan password akun tersebut
-4. Klik "Masuk" — akan diarahkan ke `/app` (halaman Records)
+4. Klik "Masuk" — akan diarahkan ke `/app` (halaman Dashboard)
 5. Coba refresh halaman — sesi tetap aktif (token dari `sessionStorage`)
 6. Klik "Keluar" di panel akun sidebar — akan diarahkan kembali ke `/login`
 7. Coba akses `http://127.0.0.1:8080/app` setelah logout — dialihkan ke `/login`
@@ -159,11 +159,21 @@ Health check tersedia di `http://127.0.0.1:8080/healthz`.
 Login/register dibatasi 10 request per menit per IP. Bila menerima 429, tunggu
 satu jendela menit sebelum mencoba lagi.
 
-### B. Halaman Records
-1. Setelah login, halaman `/app` menampilkan tabel records
-2. Tabel menampilkan 6 kolom: Kode, Nama, Kategori, Status, Nominal, Tanggal dibuat
-3. Nominal diformat sebagai Rupiah, tanggal dalam format Indonesia
-4. Info jumlah data per halaman ditampilkan di bawah tabel
+### B. Dashboard & Halaman Records
+1. Setelah login, `/app` menampilkan Dashboard: kartu Total records, Aktif,
+   Nonaktif, Menunggu; distribusi status (donut SVG); distribusi kategori
+   (bar); dan 5 record terbaru yang diambil dari `GET /api/v1/dashboard`.
+   Statistik agregat dapat berasal dari cache in-memory maksimal 5 menit,
+   sedangkan 5 record terbaru selalu dibaca langsung dari database.
+2. Buka menu **Records** di sidebar (atau menu mobile) untuk masuk ke
+   `/records`.
+3. Tabel menampilkan 6 kolom: Kode, Nama, Kategori, Status, Nominal, Tanggal dibuat.
+   Di layar `<768px`, records dan users ditampilkan sebagai kartu; di `≥768px`
+   sebagai tabel.
+4. Nominal diformat sebagai Rupiah, tanggal dalam format Indonesia.
+5. Info jumlah data per halaman ditampilkan di bawah tabel.
+6. Dashboard adalah overview read-only; pengelolaan data tetap di halaman
+   Records.
 
 ### C. Pencarian (Search)
 1. Ketik kata kunci di kolom pencarian (minimal 3 karakter)
@@ -176,9 +186,9 @@ satu jendela menit sebelum mencoba lagi.
 3. Kombinasikan kategori dan status — tabel diperbarui sesuai filter
 
 ### E. Sorting
-1. Klik kolom "Nominal" untuk mengurutkan berdasarkan jumlah
-2. Klik lagi untuk membalik arah (asc/desc)
-3. Coba juga sorting berdasarkan "Tanggal dibuat"
+1. Pilih **Urutkan berdasarkan** → `Nominal` untuk mengurutkan berdasarkan jumlah
+2. Pilih **Arah urutan** → `Naik`/`Turun` untuk membalik arah (asc/desc)
+3. Coba juga sorting berdasarkan `Tanggal dibuat`
 
 ### F. Pagination (Cursor)
 1. Klik "Berikutnya" untuk melihat halaman berikutnya
@@ -215,8 +225,8 @@ satu jendela menit sebelum mencoba lagi.
    non-admin ditolak `403 FORBIDDEN`.
 5. Coba turunkan admin terakhir menjadi `viewer` — API menolak dengan
    `409 LAST_ADMIN` dan UI menampilkan pesan error; akun tetap admin.
-6. Semua role (`admin`, `operator`, `viewer`) tetap dapat membuka `/app` dan
-   membaca records.
+6. Semua role (`admin`, `operator`, `viewer`) tetap dapat membuka `/app`
+   (Dashboard) dan `/records` (Records).
 
 ## 3. Endpoint Utama
 
@@ -227,6 +237,7 @@ satu jendela menit sebelum mencoba lagi.
 | `/api/v1/auth/login` | POST | Masuk, terima JWT | Tidak |
 | `/api/v1/auth/me` | GET | Profil sesi saat ini (termasuk role) | Bearer token |
 | `/api/v1/records` | GET | Daftar record (pagination cursor) | Bearer token (semua role) |
+| `/api/v1/dashboard` | GET | Ringkasan dashboard (summary, distribusi, 5 record terbaru) | Bearer token (semua role) |
 | `/api/v1/users` | GET | Daftar user (cursor pagination, limit 1–100) | Bearer token admin |
 | `/api/v1/users/:id/role` | PATCH | Ubah role user (`admin`/`operator`/`viewer`) | Bearer token admin |
 
@@ -259,7 +270,7 @@ tanpa izin.
 
 1. Pastikan 1,5 juta record ada di database target (biasanya
    `dataflow_benchmark` yang sudah di-seed)
-2. Buka halaman Records setelah login
+2. Buka halaman `/records` setelah login
 3. Klik "Berikutnya" berulang kali — setiap halaman memakai `cursor` dari
    `page.next_cursor` dan memuat cepat (keyset pagination)
 4. Perhatikan `page.has_more` tetap `true` hingga halaman terakhir; tidak ada

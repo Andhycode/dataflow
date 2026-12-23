@@ -8,7 +8,7 @@ export interface CardProps extends ComponentPropsWithoutRef<'div'> {
 export function Card({ as: Component = 'div', className, ...props }: CardProps) {
   return (
     <Component
-      className={cn('rounded-lg border border-border bg-surface shadow-card', className)}
+      className={cn('rounded-xl border border-border bg-surface shadow-card', className)}
       {...props}
     />
   );

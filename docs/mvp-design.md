@@ -66,6 +66,7 @@ Base path: `/api/v1`. Format respons sukses: JSON `{ "data": ... }`.
 | `POST` | `/api/v1/auth/login` | Tidak | Login, dapat JWT |
 | `GET` | `/api/v1/auth/me` | Bearer | Profil user saat ini (role dari database) |
 | `GET` | `/api/v1/records` | Bearer (semua role) | List record: pagination, search, filter, sort |
+| `GET` | `/api/v1/dashboard` | Bearer (semua role) | Ringkasan dashboard: summary, distribusi kategori/status, 5 record terbaru |
 | `GET` | `/api/v1/users` | Bearer admin | List user dengan cursor pagination |
 | `PATCH` | `/api/v1/users/:id/role` | Bearer admin | Ubah role user (kecuali menurunkan admin terakhir) |
 
@@ -203,6 +204,52 @@ Respons `200`:
 - Tidak ada `total`/`total_pages`. Frontend menampilkan tombol
   berikutnya/sebelumnya; untuk kembali, frontend menyimpan stack cursor
   sebelumnya di memori.
+
+#### `GET /api/v1/dashboard`
+Header `Authorization: Bearer <token>`; semua role (`admin`, `operator`,
+`viewer`) boleh mengakses. Tidak menerima query parameter.
+
+Respons `200`:
+```json
+{
+  "data": {
+    "summary": { "total": 1500000, "active": 800000, "inactive": 400000, "pending": 300000 },
+    "categories": [
+      { "category": "electronics", "count": 187500 }
+    ],
+    "statuses": [
+      { "status": "active", "count": 800000 },
+      { "status": "inactive", "count": 400000 },
+      { "status": "pending", "count": 300000 }
+    ],
+    "recent_records": [
+      {
+        "id": 1500000,
+        "code": "REC-1500000",
+        "name": "Contoh nama record",
+        "category": "electronics",
+        "status": "active",
+        "amount": "125000.00",
+        "created_at": "2026-05-01T10:20:30Z"
+      }
+    ]
+  }
+}
+```
+- `categories` selalu berisi 8 kategori valid berurutan; `statuses` selalu
+  berisi `active`, `inactive`, `pending`; bucket tanpa data bernilai `0`.
+- `recent_records` maksimal 5 record terbaru berdasarkan `(created_at DESC, id
+  DESC)` dan selalu live.
+- Summary/distribusi dihitung satu query `GROUP BY category, status` dan
+  di-cache in-memory per proses selama 5 menit; tidak ada `COUNT(*)` per
+  request, tabel ringkasan, atau background worker. Handler memakai timeout 15
+  detik untuk mengakomodasi agregasi pertama saat cache disk dingin; client
+  dashboard memakai timeout 25 detik agar tidak memutus request lebih awal.
+  Query agregat memakai single-flight sehingga request bersamaan berbagi satu
+  flight dan waiter menghormati pembatalan/deadline. Respons selalu berisi array
+  untuk `categories`, `statuses`, dan `recent_records` (bukan `null`).
+- `401 UNAUTHORIZED` tanpa/token tidak valid, `403 FORBIDDEN` untuk role tidak
+  dikenal, `500 INTERNAL_ERROR` dengan pesan generik bila query gagal.
 
 #### Format Error
 ```json

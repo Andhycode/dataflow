@@ -15,7 +15,8 @@ import (
 )
 
 type fakeRecordsService struct {
-	listFn func(ctx context.Context, params records.ListParams) (records.ListResult, error)
+	listFn      func(ctx context.Context, params records.ListParams) (records.ListResult, error)
+	dashboardFn func(ctx context.Context) (records.DashboardResult, error)
 }
 
 func (f *fakeRecordsService) List(ctx context.Context, params records.ListParams) (records.ListResult, error) {
@@ -23,6 +24,13 @@ func (f *fakeRecordsService) List(ctx context.Context, params records.ListParams
 		return f.listFn(ctx, params)
 	}
 	return records.ListResult{}, nil
+}
+
+func (f *fakeRecordsService) Dashboard(ctx context.Context) (records.DashboardResult, error) {
+	if f.dashboardFn != nil {
+		return f.dashboardFn(ctx)
+	}
+	return records.DashboardResult{}, nil
 }
 
 func TestRecordsHandlerRequiresAuth(t *testing.T) {

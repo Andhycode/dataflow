@@ -3,6 +3,7 @@ package records
 import (
 	"context"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -29,6 +30,16 @@ type ListResult struct {
 // Service menangani pembacaan records dari database.
 type Service struct {
 	pool *pgxpool.Pool
+
+	dashboardMu     sync.Mutex
+	dashboardCache  *dashboardCacheEntry
+	dashboardFlight *dashboardFlight
+
+	// Override opsional untuk test; produksi memakai time.Now, dashboardCacheTTL,
+	// dan queryDashboardStats.
+	dashboardNow   func() time.Time
+	dashboardTTL   time.Duration
+	dashboardQuery func(context.Context) (dashboardStats, error)
 }
 
 func NewService(pool *pgxpool.Pool) *Service {

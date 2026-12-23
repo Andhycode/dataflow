@@ -58,7 +58,11 @@ export function normalizeApiError(error: unknown): ApiClientError {
       return new ApiClientError(payload.error.code, payload.error.message, status);
     }
 
-    if (error.code === 'ECONNABORTED') {
+    if (error.code === 'ERR_CANCELED') {
+      return new ApiClientError('CANCELED', 'Permintaan dibatalkan.');
+    }
+
+    if (error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT') {
       return new ApiClientError('TIMEOUT', 'Permintaan ke server melewati batas waktu.');
     }
 

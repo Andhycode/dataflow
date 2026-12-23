@@ -7,6 +7,7 @@ import {
 } from './components/routing/RouteGuards';
 import { AuthLayout } from './layouts/AuthLayout';
 import { RootLayout } from './layouts/RootLayout';
+import { DashboardPage } from './pages/DashboardPage';
 import { FoundationPage } from './pages/FoundationPage';
 import { LoginPage } from './pages/LoginPage';
 import { NotFoundPage } from './pages/NotFoundPage';
@@ -37,7 +38,8 @@ export const router = createBrowserRouter([
       {
         element: <RootLayout />,
         children: [
-          { path: '/app', element: <RecordsPage /> },
+          { path: '/app', element: <DashboardPage /> },
+          { path: '/records', element: <RecordsPage /> },
           {
             path: '/users',
             element: (
