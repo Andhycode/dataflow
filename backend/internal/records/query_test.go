@@ -50,18 +50,18 @@ func TestBuildListQueryFiltersSearchAndCursor(t *testing.T) {
 		t.Fatalf("buildListQuery() error = %v", err)
 	}
 
-	const want = `SELECT id, code, name, category, status, amount::text AS amount_text, created_at FROM records WHERE category = $1 AND status = $2 AND (code = $3 OR name ILIKE $4 ESCAPE '\') AND (records.created_at, records.id) < ($5, $6) ORDER BY records.created_at DESC, records.id DESC LIMIT $7`
+	const want = `SELECT id, code, name, category, status, amount_text, created_at FROM (SELECT id, code, name, category, status, amount::text AS amount_text, created_at FROM records WHERE code = $1 AND category = $3 AND status = $4 AND (records.created_at, records.id) < ($5, $6) UNION SELECT id, code, name, category, status, amount::text AS amount_text, created_at FROM records WHERE name ILIKE $2 ESCAPE '\' AND category = $3 AND status = $4 AND (records.created_at, records.id) < ($5, $6) ) AS u ORDER BY created_at DESC, id DESC LIMIT $7`
 	if query != want {
 		t.Errorf("query =\n%s\nwant:\n%s", query, want)
 	}
 	if len(args) != 7 {
 		t.Fatalf("argumen = %d, want 7", len(args))
 	}
-	if args[0] != "electronics" || args[1] != "active" || args[2] != `a%b_c\d` {
-		t.Errorf("args filter/search = %#v", args[:3])
+	if args[0] != `a%b_c\d` || args[1] != `%a\%b\_c\\d%` {
+		t.Errorf("args search = %#v", args[:2])
 	}
-	if args[3] != `%a\%b\_c\\d%` {
-		t.Errorf("args pola ILIKE = %q, want %q", args[3], `%a\%b\_c\\d%`)
+	if args[2] != "electronics" || args[3] != "active" {
+		t.Errorf("args filter = %#v", args[2:4])
 	}
 	gotTime, ok := args[4].(time.Time)
 	if !ok || !gotTime.Equal(cursorCreatedAt) {

@@ -22,32 +22,86 @@ func buildListQuery(params ListParams) (string, []any, error) {
 		return "", nil, err
 	}
 
-	where := make([]string, 0, 4)
-	args := make([]any, 0, 7)
+	orderBy, sortColumn, comparison, err := sortingSQL(params.Sort, params.Order)
+	if err != nil {
+		return "", nil, err
+	}
+
+	args := make([]any, 0, 8)
 	addArg := func(value any) string {
 		args = append(args, value)
 		return "$" + strconv.Itoa(len(args))
 	}
 
+	// Saat pencarian teks aktif, pisahkan pencocokan kode eksak dan substring
+	// nama menjadi dua cabang UNION agar masing-masing dapat memakai indeks
+	// yang sesuai (records_code_uidx dan records_name_trgm_idx). UNION juga
+	// menghapus duplikat baris yang cocok di kedua cabang.
+	if params.Query != "" {
+		codeArg := addArg(params.Query)
+		nameArg := addArg("%" + escapeLike(params.Query) + "%")
+
+		var categoryArg, statusArg string
+		if params.Category != "" {
+			categoryArg = addArg(params.Category)
+		}
+		if params.Status != "" {
+			statusArg = addArg(params.Status)
+		}
+
+		var cursorValueArg, cursorIdArg string
+		if params.Cursor != nil {
+			value, err := cursorArgument(*params.Cursor, params.Sort)
+			if err != nil {
+				return "", nil, err
+			}
+			cursorValueArg = addArg(value)
+			cursorIdArg = addArg(params.Cursor.ID)
+		}
+
+		limitArg := addArg(params.Limit + 1)
+
+		buildFilters := func(searchCond string) string {
+			filters := []string{searchCond}
+			if categoryArg != "" {
+				filters = append(filters, "category = "+categoryArg)
+			}
+			if statusArg != "" {
+				filters = append(filters, "status = "+statusArg)
+			}
+			if cursorValueArg != "" {
+				filters = append(filters, fmt.Sprintf(
+					"(%s, records.id) %s (%s, %s)",
+					sortColumn,
+					comparison,
+					cursorValueArg,
+					cursorIdArg,
+				))
+			}
+			return strings.Join(filters, " AND ")
+		}
+
+		codeWhere := buildFilters("code = " + codeArg)
+		nameWhere := buildFilters("name ILIKE " + nameArg + " ESCAPE '\\'")
+		outerOrderBy := strings.ReplaceAll(orderBy, "records.", "")
+
+		query := fmt.Sprintf(
+			"SELECT id, code, name, category, status, amount_text, created_at FROM ("+
+				"SELECT id, code, name, category, status, amount::text AS amount_text, created_at FROM records WHERE %s "+
+				"UNION "+
+				"SELECT id, code, name, category, status, amount::text AS amount_text, created_at FROM records WHERE %s "+
+				") AS u ORDER BY %s LIMIT %s",
+			codeWhere, nameWhere, outerOrderBy, limitArg,
+		)
+		return query, args, nil
+	}
+
+	where := make([]string, 0, 4)
 	if params.Category != "" {
 		where = append(where, "category = "+addArg(params.Category))
 	}
 	if params.Status != "" {
 		where = append(where, "status = "+addArg(params.Status))
-	}
-	if params.Query != "" {
-		codeArg := addArg(params.Query)
-		nameArg := addArg("%" + escapeLike(params.Query) + "%")
-		where = append(where, fmt.Sprintf(
-			"(code = %s OR name ILIKE %s ESCAPE '\\')",
-			codeArg,
-			nameArg,
-		))
-	}
-
-	orderBy, sortColumn, comparison, err := sortingSQL(params.Sort, params.Order)
-	if err != nil {
-		return "", nil, err
 	}
 
 	if params.Cursor != nil {
@@ -68,8 +122,6 @@ func buildListQuery(params ListParams) (string, []any, error) {
 
 	limitArg := addArg(params.Limit + 1)
 
-	// Alias teks sengaja berbeda dari nama kolom agar ORDER BY amount merujuk
-	// kolom NUMERIC, bukan output teks. Response tetap mengirim amount::text.
 	var query strings.Builder
 	query.WriteString("SELECT id, code, name, category, status, amount::text AS amount_text, created_at FROM records")
 	if len(where) > 0 {

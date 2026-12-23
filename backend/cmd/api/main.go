@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -63,6 +64,24 @@ func run() error {
 	}
 	recordsService := records.NewService(pool)
 
+	// Prewarm cache dashboard di background agar request pertama pengguna tidak
+	// menanggung agregasi penuh (~9 detik). Tidak memblokir startup. WaitGroup
+	// dipakai agar shutdown menunggu goroutine ini selesai sebelum pool.Close().
+	prewarmWG := sync.WaitGroup{}
+	prewarmCtx, prewarmCancel := context.WithTimeout(rootCtx, 20*time.Second)
+	prewarmWG.Add(1)
+	go func() {
+		defer prewarmWG.Done()
+		defer prewarmCancel()
+		if _, err := recordsService.Dashboard(prewarmCtx); err != nil {
+			log.Printf("prewarm dashboard gagal: %v", err)
+		}
+	}()
+	stopPrewarm := func() {
+		prewarmCancel()
+		prewarmWG.Wait()
+	}
+
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
 		Handler:           httpapi.NewRouterWithEnv(cfg.Env, httpapi.DefaultFrontendDistDir, pool, authService, recordsService),
@@ -81,8 +100,10 @@ func run() error {
 	select {
 	case err := <-serverErr:
 		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			stopPrewarm()
 			return fmt.Errorf("http server: %w", err)
 		}
+		stopPrewarm()
 		return nil
 	case <-rootCtx.Done():
 		log.Println("sinyal shutdown diterima, menghentikan server...")
@@ -92,9 +113,11 @@ func run() error {
 	defer cancel()
 	if err := server.Shutdown(shutdownCtx); err != nil {
 		_ = server.Close()
+		stopPrewarm()
 		return fmt.Errorf("graceful shutdown: %w", err)
 	}
 
+	stopPrewarm()
 	log.Println("server berhenti dengan bersih")
 	return nil
 }

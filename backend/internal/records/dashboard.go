@@ -118,17 +118,39 @@ func (s *Service) getDashboardStats(ctx context.Context) (dashboardStats, error)
 		s.dashboardMu.Unlock()
 		return stats, nil
 	}
-	if flight := s.dashboardFlight; flight != nil {
-		s.dashboardMu.Unlock()
+	flight := s.dashboardFlight
+	var stale *dashboardCacheEntry
+	if s.dashboardStale != nil {
+		stale = s.dashboardStale
+	}
+	s.dashboardMu.Unlock()
+
+	// Saat agregasi sedang berjalan dan ada hasil sukses terakhir, sajikan
+	// hasil lama segera agar request tidak ikut menunggu query penuh.
+	if flight != nil && stale != nil {
+		return cloneDashboardStats(stale.stats), nil
+	}
+	if flight != nil {
 		return s.waitDashboardFlight(ctx, flight)
 	}
 
-	flight := &dashboardFlight{done: make(chan struct{})}
-	s.dashboardFlight = flight
+	s.dashboardMu.Lock()
+	if s.dashboardFlight != nil {
+		flight = s.dashboardFlight
+		if s.dashboardStale != nil {
+			stale = s.dashboardStale
+		}
+		s.dashboardMu.Unlock()
+		if stale != nil {
+			return cloneDashboardStats(stale.stats), nil
+		}
+		return s.waitDashboardFlight(ctx, flight)
+	}
+
+	newFlight := &dashboardFlight{done: make(chan struct{})}
+	s.dashboardFlight = newFlight
 	s.dashboardMu.Unlock()
 
-	// Query dijalankan di luar lock agar request lain tidak terblokir dan
-	// dapat dibatalkan oleh context masing-masing.
 	stats, err := s.fetchDashboardStats(ctx)
 	if err == nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
@@ -138,17 +160,19 @@ func (s *Service) getDashboardStats(ctx context.Context) (dashboardStats, error)
 
 	s.dashboardMu.Lock()
 	if err == nil {
-		s.dashboardCache = &dashboardCacheEntry{
+		entry := &dashboardCacheEntry{
 			stats:     cloneDashboardStats(stats),
 			expiresAt: s.dashboardNowTime().Add(s.dashboardCacheTTLValue()),
 		}
+		s.dashboardCache = entry
+		s.dashboardStale = entry
 	}
-	flight.stats = cloneDashboardStats(stats)
-	flight.err = err
-	if s.dashboardFlight == flight {
+	newFlight.stats = cloneDashboardStats(stats)
+	newFlight.err = err
+	if s.dashboardFlight == newFlight {
 		s.dashboardFlight = nil
 	}
-	close(flight.done)
+	close(newFlight.done)
 	s.dashboardMu.Unlock()
 
 	if err != nil {

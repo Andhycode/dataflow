@@ -33,6 +33,7 @@ type Service struct {
 
 	dashboardMu     sync.Mutex
 	dashboardCache  *dashboardCacheEntry
+	dashboardStale  *dashboardCacheEntry
 	dashboardFlight *dashboardFlight
 
 	// Override opsional untuk test; produksi memakai time.Now, dashboardCacheTTL,
