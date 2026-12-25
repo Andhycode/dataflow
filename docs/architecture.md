@@ -424,8 +424,9 @@ mengembalikan fokus ke tombol menu. Elemen lebar seperti grid/kartu memakai
   pertama saat cache disk dingin bisa lama; handler records tetap 3 detik.
   Client dashboard memberi timeout per-request 25 detik
   (`DASHBOARD_TIMEOUT_MS`) tanpa menaikkan timeout global `apiClient` 10 detik.
-  HTTP server memakai `WriteTimeout` 15 detik, sejalan dengan batas handler
-  dashboard. Error timeout (`ECONNABORTED`/`ETIMEDOUT`) dan pembatalan
+  HTTP server memakai `WriteTimeout` 20 detik, lebih besar dari timeout handler
+  dashboard 15 detik agar respons error JSON tetap sempat ditulis dan tetap di
+  bawah timeout client 25 detik. Error timeout (`ECONNABORTED`/`ETIMEDOUT`) dan pembatalan
   (`ERR_CANCELED`) dinormalisasi menjadi kode `TIMEOUT`/`CANCELED`.
 - Bukti ukur read-only pada `dataflow_benchmark` (1.500.000 record,
   `EXPLAIN (ANALYZE, BUFFERS, TIMING)`):
@@ -498,7 +499,7 @@ mengembalikan fokus ke tombol menu. Elemen lebar seperti grid/kartu memakai
   `/healthz`) dan produksi same-origin.
 - Handler tipis: parsing/validasi input → service → repository → response JSON.
 - HTTP server memakai `ReadHeaderTimeout` 5 detik, `ReadTimeout` 10 detik,
-  `WriteTimeout` 15 detik, dan `IdleTimeout` 60 detik.
+  `WriteTimeout` 20 detik, dan `IdleTimeout` 60 detik.
 - Menyajikan file statis frontend hasil build pada mode produksi.
 
 ### Database (PostgreSQL 16 + pgx)

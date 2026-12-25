@@ -24,7 +24,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (token === null) {
-      queryClient.removeQueries({ queryKey: AUTH_ME_QUERY_KEY });
+      queryClient.clear();
     }
   }, [queryClient, token]);
 

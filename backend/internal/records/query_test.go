@@ -50,7 +50,7 @@ func TestBuildListQueryFiltersSearchAndCursor(t *testing.T) {
 		t.Fatalf("buildListQuery() error = %v", err)
 	}
 
-	const want = `SELECT id, code, name, category, status, amount_text, created_at FROM (SELECT id, code, name, category, status, amount::text AS amount_text, created_at FROM records WHERE code = $1 AND category = $3 AND status = $4 AND (records.created_at, records.id) < ($5, $6) UNION SELECT id, code, name, category, status, amount::text AS amount_text, created_at FROM records WHERE name ILIKE $2 ESCAPE '\' AND category = $3 AND status = $4 AND (records.created_at, records.id) < ($5, $6) ) AS u ORDER BY created_at DESC, id DESC LIMIT $7`
+	const want = `SELECT id, code, name, category, status, amount_text, created_at FROM (SELECT id, code, name, category, status, amount::text AS amount_text, amount, created_at FROM records WHERE code = $1 AND category = $3 AND status = $4 AND (records.created_at, records.id) < ($5, $6) UNION SELECT id, code, name, category, status, amount::text AS amount_text, amount, created_at FROM records WHERE name ILIKE $2 ESCAPE '\' AND category = $3 AND status = $4 AND (records.created_at, records.id) < ($5, $6) ) AS u ORDER BY created_at DESC, id DESC LIMIT $7`
 	if query != want {
 		t.Errorf("query =\n%s\nwant:\n%s", query, want)
 	}
@@ -71,6 +71,80 @@ func TestBuildListQueryFiltersSearchAndCursor(t *testing.T) {
 		t.Errorf("args cursor id/limit = %#v, want 77 dan 6", args[5:])
 	}
 	assertNoUnsafeSQL(t, query)
+}
+
+func TestBuildListQuerySearchSortingByAmount(t *testing.T) {
+	tests := []struct {
+		name           string
+		order          Order
+		cursorValue    string
+		wantOrderBy    string
+		wantComparison string
+	}{
+		{
+			name:           "amount asc",
+			order:          OrderAsc,
+			cursorValue:    "20.00",
+			wantOrderBy:    "ORDER BY amount ASC, id ASC",
+			wantComparison: ">",
+		},
+		{
+			name:           "amount desc",
+			order:          OrderDesc,
+			cursorValue:    "100.00",
+			wantOrderBy:    "ORDER BY amount DESC, id DESC",
+			wantComparison: "<",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			query, args, err := buildListQuery(ListParams{
+				Limit: 10,
+				Query: "falcon",
+				Sort:  SortAmount,
+				Order: tt.order,
+				Cursor: &Cursor{
+					Version: cursorVersion,
+					Sort:    SortAmount,
+					Order:   tt.order,
+					Context: testCursorContext(t, "", "", "falcon"),
+					Value:   tt.cursorValue,
+					ID:      42,
+				},
+			})
+			if err != nil {
+				t.Fatalf("buildListQuery() error = %v", err)
+			}
+			if !strings.Contains(query, "amount, created_at FROM records") {
+				t.Errorf("query search tidak mengekspos kolom amount numerik untuk sorting: %s", query)
+			}
+			if !strings.Contains(query, tt.wantOrderBy) {
+				t.Errorf("query tidak memuat %q: %s", tt.wantOrderBy, query)
+			}
+			if strings.Contains(query, "ORDER BY amount_text") {
+				t.Errorf("query tidak boleh mengurutkan amount_text secara leksikografis: %s", query)
+			}
+			wantPredicate := "(records.amount, records.id) " + tt.wantComparison + " ($3, $4)"
+			if !strings.Contains(query, wantPredicate) {
+				t.Errorf("query tidak memuat predikat %q: %s", wantPredicate, query)
+			}
+			if len(args) != 5 {
+				t.Fatalf("argumen = %d, want 5", len(args))
+			}
+			if args[0] != "falcon" || args[1] != "%falcon%" {
+				t.Errorf("args search = %#v", args[:2])
+			}
+			numeric, ok := args[2].(pgtype.Numeric)
+			if !ok || !numeric.Valid {
+				t.Errorf("args[2] = %#v, want pgtype.Numeric valid", args[2])
+			}
+			if args[3] != int64(42) || args[4] != 11 {
+				t.Errorf("args cursor id/limit = %#v, want [42 11]", args[3:])
+			}
+			assertNoUnsafeSQL(t, query)
+		})
+	}
 }
 
 func TestBuildListQuerySortingAndCursor(t *testing.T) {

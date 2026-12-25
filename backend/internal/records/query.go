@@ -87,9 +87,9 @@ func buildListQuery(params ListParams) (string, []any, error) {
 
 		query := fmt.Sprintf(
 			"SELECT id, code, name, category, status, amount_text, created_at FROM ("+
-				"SELECT id, code, name, category, status, amount::text AS amount_text, created_at FROM records WHERE %s "+
+				"SELECT id, code, name, category, status, amount::text AS amount_text, amount, created_at FROM records WHERE %s "+
 				"UNION "+
-				"SELECT id, code, name, category, status, amount::text AS amount_text, created_at FROM records WHERE %s "+
+				"SELECT id, code, name, category, status, amount::text AS amount_text, amount, created_at FROM records WHERE %s "+
 				") AS u ORDER BY %s LIMIT %s",
 			codeWhere, nameWhere, outerOrderBy, limitArg,
 		)

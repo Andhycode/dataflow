@@ -11,13 +11,16 @@ import (
 // Header yang ditambahkan tidak mengganggu operasi SPA same-origin.
 func SecurityHeaders() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		c.Header("X-Content-Type-Options", "nosniff")
-		c.Header("X-Frame-Options", "DENY")
-		c.Header("Referrer-Policy", "strict-origin-when-cross-origin")
-		c.Header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
-
+		setSecurityHeaders(c)
 		c.Next()
 	}
+}
+
+func setSecurityHeaders(c *gin.Context) {
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Header("X-Frame-Options", "DENY")
+	c.Header("Referrer-Policy", "strict-origin-when-cross-origin")
+	c.Header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
 }
 
 func IsAPIPath(path string) bool {
@@ -54,7 +57,7 @@ func ensureContentTypeJSON(c *gin.Context) {
 // Content-Type JSON untuk endpoint API (kecuali healthz).
 func SecurityHeadersWithJSON() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		SecurityHeaders()(c)
+		setSecurityHeaders(c)
 		ensureContentTypeJSON(c)
 		c.Next()
 	}

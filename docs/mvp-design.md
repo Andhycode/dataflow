@@ -596,7 +596,8 @@ LIMIT $5;  -- limit + 1
 - Timeout request/query via context: handler records memakai guard 3 detik;
   handler dashboard memakai 15 detik untuk agregasi cold; client dashboard
   memakai timeout 25 detik (timeout global Axios tetap 10 detik); HTTP server
-  memakai `WriteTimeout` 15 detik. Bila terlampaui, query dibatalkan dan
+  memakai `WriteTimeout` 20 detik agar respons handler tetap sempat ditulis.
+  Bila terlampaui, query dibatalkan dan
   dicatat di log — bukan cara memenuhi SLA, hanya perlindungan.
 - Data dummy hanya dibaca; tidak ada beban tulis saat API berjalan.
 - Agregasi dashboard cold pada hardware uji dapat memakan sekitar 9–15 detik;

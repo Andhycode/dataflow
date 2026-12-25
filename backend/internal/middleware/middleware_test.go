@@ -134,6 +134,32 @@ func TestSecurityHeaders(t *testing.T) {
 	}
 }
 
+func TestSecurityHeadersWithJSONSetsContentTypeBeforeDownstream(t *testing.T) {
+	router := gin.New()
+	router.Use(SecurityHeadersWithJSON())
+	router.GET("/api/v1/raw", func(c *gin.Context) {
+		if got := c.Writer.Header().Get("Content-Type"); got != "application/json; charset=utf-8" {
+			t.Errorf("Content-Type sebelum handler = %q, want application/json; charset=utf-8", got)
+		}
+		c.Status(http.StatusOK)
+		_, _ = c.Writer.Write([]byte(`{"ok":true}`))
+	})
+
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/raw", nil)
+	router.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", w.Code, http.StatusOK)
+	}
+	if got := w.Header().Get("Content-Type"); got != "application/json; charset=utf-8" {
+		t.Errorf("Content-Type respons = %q, want application/json; charset=utf-8", got)
+	}
+	if got := w.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+		t.Errorf("X-Content-Type-Options = %q, want nosniff", got)
+	}
+}
+
 func TestNotFoundHandler(t *testing.T) {
 	handler := NotFoundHandler()
 
