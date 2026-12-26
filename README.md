@@ -6,9 +6,9 @@ cursor-paginated record browsing with search/filter/sort, JWT authentication,
 and role-based user management on top of a Go API and PostgreSQL.
 
 The project is implemented through Stage 15.1. Frontend production builds can
-already be served by the Go backend as a single same-origin process; a complete
-systemd/manual deployment setup is still pending. Everything runs natively
-without Docker.
+already be served by the Go backend as a single same-origin process through the
+one-command `./run.sh` runner; a complete systemd deployment setup is still
+pending. Everything runs natively without Docker.
 
 ## Main Features
 
@@ -209,11 +209,47 @@ npm run dev
 Open `http://localhost:5173`. Vite proxies `/api` and `/healthz` to
 `DEV_PROXY_TARGET` (default `http://127.0.0.1:8080`).
 
-### 7. Production build
+### 7. Production build and one-command runner
 
-From the repository root (if you are still in `frontend/`, return with `cd ..`
-first), build the frontend and backend, then run the API from the `backend/`
-directory so the default static path `../frontend/dist` resolves correctly:
+Prepare `backend/.env` (step 2), apply migrations (step 3), and install frontend
+dependencies once (`cd frontend && npm ci`). Then, from the repository root, run
+one of the two modes:
+
+```bash
+./run.sh           # lokal saja: http://127.0.0.1:8080/
+./run.sh --share   # lokal + Cloudflare Quick Tunnel
+```
+
+`run.sh` validates that `node`, `npm`, and `go` are available and that
+`frontend/node_modules` and the backend configuration exist. It then builds the
+frontend (`npm run build`, including TypeScript typecheck), builds the Go API to
+`backend/bin/api`, and starts it with `APP_ENV=production` from the `backend/`
+directory so the static path `../frontend/dist` resolves correctly. The local
+URL `http://127.0.0.1:8080/` is always printed as plain text and as a clickable
+OSC 8 terminal hyperlink (terminal support varies; plain text remains as the
+fallback). Pressing Ctrl+C stops the API with its graceful shutdown.
+
+`--share` additionally requires `cloudflared` in `PATH`; if it is missing,
+`run.sh` exits before building and prints native Linux installation
+instructions. In share mode the script:
+
+- starts the backend as a child process and waits until `127.0.0.1:8080` is
+  ready before starting `cloudflared tunnel --url http://127.0.0.1:8080`;
+- captures cloudflared output in a temporary log file, detects the
+  `https://<acak>.trycloudflare.com` URL automatically, displays it as a
+  clickable OSC 8 hyperlink plus plain-text fallback, and deletes the log file
+  on exit;
+- keeps the local application running with an error message if the tunnel
+  fails or stops;
+- never starts the tunnel if the backend fails to start;
+- stops both the backend and tunnel cleanly on Ctrl+C.
+
+**Security note:** a Cloudflare Quick Tunnel is public to anyone who has its
+URL. The random URL is not authentication: keep the application's login enabled
+and use only demo accounts without sensitive data. The runner does not expose
+PostgreSQL or print `JWT_SECRET`/environment variables.
+
+The manual equivalent is:
 
 ```bash
 cd frontend
@@ -231,7 +267,8 @@ placeholder `JWT_SECRET` from `.env.example`. The backend expects both
 missing, it logs a `DATAFLOW ERROR`, disables static serving, and returns JSON
 404 responses for SPA/assets while the API keeps running.
 
-Open `http://127.0.0.1:8080/`.
+Open `http://127.0.0.1:8080/` (or the `HTTP_ADDR` configured in
+`backend/.env`).
 
 ## First Admin Bootstrap
 
@@ -486,8 +523,10 @@ plans, and caveats:
   full `COUNT(*)` per request.
 - There is no refresh token or server-side token revocation; JWTs expire after
   `JWT_TTL` (default 1 hour).
-- Production static serving is implemented, but final native
-  systemd/manual deployment packaging and runbook are still pending.
+- Production static serving, the one-command `./run.sh` runner, and optional
+  public sharing via `./run.sh --share` (Cloudflare Quick Tunnel) are
+  implemented; final native systemd deployment packaging and runbook are still
+  pending.
 - Docker is not supported or required.
 
 ## Documentation
