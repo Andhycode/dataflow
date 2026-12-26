@@ -85,8 +85,9 @@ di `docs/mvp-design.md`.
   bukan path `/api/v1`); nilai kosong berarti same-origin.
 - Tabel `records` memakai pencarian kode/nama, filter kategori/status, sorting
   `created_at`/`amount` (`asc`/`desc`), dan pagination keyset server-side
-  (tombol Berikutnya/Sebelumnya dengan stack cursor di memori) tanpa
-  `OFFSET`/`COUNT(*)`. Virtualisasi baris ditunda sampai DOM terbukti berat.
+  (stack cursor halaman yang pernah dikunjungi dengan `Pertama`, `Sebelumnya`,
+  input nomor halaman, `Berikutnya`, dan `Terakhir`) tanpa `OFFSET`/`COUNT(*)`.
+  Virtualisasi baris ditunda sampai DOM terbukti berat.
 - Token JWT disimpan di `sessionStorage` key `dataflow-auth-token`. Password
   dan secret tidak disimpan di storage frontend. Risiko XSS dicatat; jangan
   merender HTML dari input pengguna.
@@ -193,17 +194,21 @@ mencegah horizontal overflow.
   badge netral.
 - `components/ui/PageHeader.tsx`: eyebrow, judul halaman, deskripsi, dan slot
   aksi.
-- `components/ui/Pagination.tsx`: footer pagination bersama untuk Records dan
-  Users (nomor halaman aktif dengan `aria-current="page"`, tombol
-  Sebelumnya/Berikutnya, `nav` berlabel, status memuat halaman).
+- `components/ui/Pagination.tsx`: footer pagination bersama yang dipakai
+  halaman pengguna (nomor halaman aktif dengan `aria-current="page"`, tombol
+  Sebelumnya/Berikutnya, `nav` berlabel, status memuat halaman). Records
+  memakai `components/records/RecordsPagination.tsx` khusus karena kebutuhan
+  navigasi cursor yang lebih lengkap.
 - `components/ui/EmptyState.tsx`, `ErrorState.tsx`, dan `Skeleton.tsx`: state
   bersama untuk empty/no-results, error + retry, dan placeholder loading;
   `ErrorState` memakai `FormAlert` dan `Skeleton` menghormati reduced motion
   global.
 - `components/ui/TableShell.tsx`: wrapper tabel semantik dengan region
-  focusable, label aksesibel, `overflow-x-auto`, dan `min-w-[46rem]` yang
-  dipakai tabel Records/Users; kartu mobile tetap menjadi fallback di bawah
-  breakpoint `md`.
+  focusable, label aksesibel, `overflow-x-auto`, dan `min-w-[46rem]` default
+  yang dapat ditimpa lewat `minWidthClassName`. Tabel Records memakai minimum
+  `40rem` agar seluruh kolom tetap terbaca pada desktop sempit; tabel pengguna
+  memakai default `46rem`, sedangkan kartu mobile tetap menjadi fallback di
+  bawah breakpoint `md`.
 - `components/HealthStatusCard.tsx`: memakai Card (`as="section"`)/Badge/Button
   dan token; membedakan error jaringan ("Backend tidak terhubung") dari
   respons HTTP 503 backend hidup dengan database unavailable ("Degraded"),
@@ -300,12 +305,34 @@ mencegah horizontal overflow.
 **State dan komponen:**
 
 - `pages/RecordsPage.tsx`: state search input, debounced search, kategori,
-  status, sort, order, serta stack cursor `{ filterKey, cursors }` di memori.
-  `filterKey` merangkum query aktif; cursor hanya dipakai bila konteksnya
-  cocok. Handler filter/status/sort/order dan timer debounce search mereset
-  stack ke halaman pertama. Tombol **Berikutnya** menyimpan `next_cursor` saat
-  ini lalu berpindah; **Sebelumnya** memotong stack satu langkah. Next
-  nonaktif saat `has_more=false`/memuat, Previous nonaktif di halaman pertama.
+  status, sort, order, serta state pagination `{ filterKey, cursors,
+  pageNumber, totalPages }` di memori. `filterKey` merangkum query aktif;
+  cursor hanya dipakai bila konteksnya cocok. `cursors[index]` menyimpan
+  cursor untuk halaman `index + 1`, sehingga halaman yang pernah dikunjungi
+  dapat dibuka kembali (memakai cache TanStack Query atau request cursor yang
+  sama). Handler filter/status/sort/order dan timer debounce search mereset
+  pagination ke halaman pertama. **Berikutnya** menyimpan `next_cursor` saat
+  ini lalu berpindah halaman; **Sebelumnya** dan **Pertama** memindahkan
+  `pageNumber` ke cursor yang sudah tersimpan; **Terakhir** dan input nomor
+  halaman hanya mengizinkan halaman yang sudah dikenal/tersimpan atau
+  halaman berikutnya dari halaman aktif, dan menolak nomor di luar total bila
+  total sudah diketahui. Karena respons API hanya membawa `has_more` dan
+  `next_cursor` tanpa total, `totalPages` tetap `null` (ditampilkan `/ ?`)
+  sampai halaman terakhir (`has_more=false`) tercapai; setelah itu total
+  dipertahankan selama konteks filter sama. Validasi input: bilangan bulat
+  1..total bila total diketahui, tidak berpindah saat halaman belum dapat
+  diakses langsung, dan error ditampilkan lewat `role="alert"`.
+- `components/records/RecordsPagination.tsx`: footer pagination khusus Records
+  dengan urutan `Pertama | Sebelumnya | [input nomor] / total | Berikutnya |
+  Terakhir`. Input menyatu dengan indikator `/ total` (tanpa input kedua atau
+  tombol Go); Enter mengirim form, Escape membatalkan draft, perubahan filter
+  mereset draft. Tombol pertama/sebelumnya disabled di halaman pertama (atau
+  saat memuat), berikutnya/terakhir disabled saat `has_more=false`, total
+  belum diketahui, atau halaman terakhir; input disabled saat request halaman
+  berjalan. Saat `totalPages === null`, status menjelaskan bahwa total halaman
+  belum diketahui dan `Terakhir` tetap disabled. Label tombol `Pertama` dan
+  `Terakhir` disembunyikan pada lebar `lg` sampai sebelum `xl` agar navigasi
+  tidak terpotong di desktop dengan sidebar.
 - `components/records/RecordsFilterPanel.tsx`: input `type="search"` dengan
   hint dan feedback aturan API, debounce 350 ms, batas 3–100 karakter
   (`Array.from` menghitung rune/kode poin), serta select Kategori (8 nilai
@@ -314,24 +341,23 @@ mencegah horizontal overflow.
   kosong atau belum valid; status "Menerapkan pencarian..." tampil selama
   menunggu debounce, dan reset filter mengosongkan search/kategori/status
   tanpa mengubah sort/order.
-- `components/records/RecordsTable.tsx`: mulai Stage 15 menampilkan dua
-  representasi data yang saling menggantikan: kartu daftar (`ul`) pada layar
-  `<768px` dan tabel semantik pada `≥768px`. Tabel memakai caption `sr-only`,
-  header `scope="col"`, kolom Kode (format `code` monospace), Nama, Kategori
-  (label Indonesia), Status (`Badge` dengan warna/dot), Nominal
-  (`Rp 1.234,56`, `tabular-nums`, rata kanan), dan Tanggal dibuat
-  (`Intl.DateTimeFormat('id-ID')` di dalam `<time dateTime>`). Wrapper tabel
-  memakai `overflow-x-auto` internal dengan `role="region"`, `aria-label`,
-  `tabIndex={0}`, dan `min-w-[46rem]`; `RecordsTableSkeleton` juga memiliki
-  varian kartu mobile dan tabel desktop.
-- Info jumlah data: `Menampilkan N data di halaman X (batas 20/halaman) · ...`
-  dengan `role="status"`/`aria-live="polite"`, badge Halaman/jumlah data,
-  badge "Hanya baca", serta state `Memuat data records...` / `Data records
-  gagal dimuat`.
-- State: skeleton 6 baris (`role="status"`, `aria-busy="true"`), empty state
-  dibedakan antara dataset kosong dan filter tanpa hasil (dengan tombol reset),
-  error state menampilkan pesan API aman + tombol **Coba lagi** manual
-  (`refetch`, tanpa retry otomatis).
+- `components/records/RecordsTable.tsx`: menampilkan dua representasi data
+  yang saling menggantikan: kartu daftar (`ul`) pada layar `<768px` dan tabel
+  semantik pada `≥768px`. Tabel memakai caption `sr-only`, header
+  `scope="col"`, kolom Kode (format `code` monospace), Nama, Kategori (label
+  Indonesia), Status (`Badge` dengan warna/dot), Nominal (`Rp 1.234,56`,
+  `tabular-nums`, rata kanan), dan Tanggal dibuat (`Intl.DateTimeFormat('id-ID')`
+  di dalam `<time dateTime>`). Wrapper tabel memakai `TableShell` dengan
+  `overflow-x-auto` internal, `role="region"`, `aria-label`, `tabIndex={0}`,
+  dan `minWidthClassName="min-w-[40rem]"`; `RecordsTableSkeleton` memiliki
+  varian kartu mobile dan tabel desktop dengan min-width yang sama.
+- Info jumlah data: `Menampilkan N record di halaman X · masih ada data
+  berikutnya|halaman terakhir` dengan `role="status"`/`aria-live="polite"`,
+  serta state `Memuat data records...` / `Data records gagal dimuat`.
+- State: skeleton 4 kartu mobile / 6 baris desktop (`role="status"`,
+  `aria-busy="true"`), empty state dibedakan antara dataset kosong dan filter
+  tanpa hasil (dengan tombol reset), error state menampilkan pesan API aman +
+  tombol **Coba lagi** manual (`refetch`, tanpa retry otomatis).
 - `components/ui/Select.tsx`: komponen select design-system dengan label,
   hint/error, `aria-describedby`, dan focus ring yang sama dengan `Input`.
 - `router.tsx`: `/records` memakai `RecordsPage` (sejak Stage 15; `/app`

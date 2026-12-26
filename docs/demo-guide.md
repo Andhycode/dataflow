@@ -213,12 +213,18 @@ satu jendela menit sebelum mencoba lagi.
 3. Coba juga sorting berdasarkan `Tanggal dibuat`
 
 ### F. Pagination (Cursor)
-1. Klik "Berikutnya" untuk melihat halaman berikutnya
-2. Klik "Sebelumnya" untuk kembali ke halaman sebelumnya
-3. Pagination memakai keyset cursor: respons API memberi `page.next_cursor`
+1. Klik "Berikutnya" untuk melihat halaman berikutnya; setelah halaman
+   terakhir tercapai, total halaman ditampilkan (sebelumnya `/ ?`).
+2. Klik "Sebelumnya" atau "Pertama" untuk kembali ke halaman yang sudah
+   pernah dikunjungi; "Terakhir" aktif setelah total halaman diketahui.
+3. Petakan nomor halaman di input `Halaman [n] / total` lalu tekan Enter untuk
+   membuka halaman yang sudah pernah dikunjungi atau halaman berikutnya dari
+   halaman aktif; nomor di luar jangkauan ditolak dengan pesan validasi.
+4. Pagination memakai keyset cursor: respons API memberi `page.next_cursor`
    dan `page.has_more`; halaman berikutnya memakai parameter `cursor` dari
-   `next_cursor`. Tidak ada OFFSET/COUNT, nomor halaman, atau total count
-4. Ubah filter atau search/sort/order — pagination otomatis reset ke halaman pertama
+   `next_cursor`. Tidak ada OFFSET/COUNT; lompatan ke halaman yang belum
+   dikunjungi dan total awal membutuhkan dukungan backend.
+5. Ubah filter atau search/sort/order — pagination otomatis reset ke halaman pertama
 
 ### G. RBAC & Manajemen Pengguna (Admin)
 1. Menyiapkan admin pertama tanpa akun default:
@@ -295,9 +301,9 @@ tanpa izin.
 2. Buka halaman `/records` setelah login
 3. Klik "Berikutnya" berulang kali — setiap halaman memakai `cursor` dari
    `page.next_cursor` dan memuat cepat (keyset pagination)
-4. Perhatikan `page.has_more` tetap `true` hingga halaman terakhir; tidak ada
-   tombol "Halaman Terakhir" atau total count — sengaja untuk menghindari
-   `COUNT(*)` pada tabel besar
+4. Perhatikan `page.has_more` tetap `true` hingga halaman terakhir; total
+   halaman belum diketahui (`/ ?`) sampai halaman terakhir tercapai dan tidak
+   ada `COUNT(*)` pada tabel besar
 5. Coba kombinasi filter + sorting — respons tetap cepat berkat indeks komposit
 6. Perhatikan bahwa tidak ada `OFFSET`/`COUNT(*)` pada request list; perubahan
    filter/search/sort/order memakai cursor baru dan reset pagination

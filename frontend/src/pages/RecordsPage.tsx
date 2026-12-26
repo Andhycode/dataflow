@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { RecordsFilterPanel } from '../components/records/RecordsFilterPanel';
 import { RecordsPagination } from '../components/records/RecordsPagination';
 import { RecordsTable, RecordsTableSkeleton } from '../components/records/RecordsTable';
-import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { CardHeader } from '../components/ui/CardHeader';
@@ -29,11 +28,21 @@ const DEFAULT_ORDER: RecordsOrder = 'desc';
 
 interface PaginationState {
   filterKey: string;
+  /** cursors[index] adalah cursor untuk halaman index + 1. */
   cursors: Array<string | undefined>;
+  /** Halaman aktif berbasis 1. */
+  pageNumber: number;
+  /** Total halaman hanya diketahui bila halaman terakhir sudah tercapai. */
+  totalPages: number | null;
 }
 
-function firstPageCursors(): Array<string | undefined> {
-  return [undefined];
+function createInitialPagination(): PaginationState {
+  return {
+    filterKey: '',
+    cursors: [undefined],
+    pageNumber: 1,
+    totalPages: null,
+  };
 }
 
 export function RecordsPage() {
@@ -43,10 +52,7 @@ export function RecordsPage() {
   const [status, setStatus] = useState<RecordStatus | ''>('');
   const [sort, setSort] = useState<RecordsSort>(DEFAULT_SORT);
   const [order, setOrder] = useState<RecordsOrder>(DEFAULT_ORDER);
-  const [pagination, setPagination] = useState<PaginationState>(() => ({
-    filterKey: '',
-    cursors: firstPageCursors(),
-  }));
+  const [pagination, setPagination] = useState<PaginationState>(createInitialPagination);
   const debouncedSearchRef = useRef('');
 
   useEffect(() => {
@@ -63,7 +69,7 @@ export function RecordsPage() {
       if (
         getAppliedSearchQuery(previousSearch) !== getAppliedSearchQuery(nextSearch)
       ) {
-        setPagination({ filterKey: '', cursors: firstPageCursors() });
+        setPagination(createInitialPagination());
       }
     }, SEARCH_DEBOUNCE_MS);
     return () => window.clearTimeout(timeoutId);
@@ -80,10 +86,12 @@ export function RecordsPage() {
 
   // Nilai turunan memakai halaman pertama bila konteks filter berubah, sehingga
   // request tidak pernah memakai cursor dari konteks filter sebelumnya.
-  const activeCursors =
-    pagination.filterKey === filterKey ? pagination.cursors : firstPageCursors();
-  const cursor = activeCursors[activeCursors.length - 1];
-  const pageNumber = activeCursors.length;
+  const activePagination =
+    pagination.filterKey === filterKey ? pagination : createInitialPagination();
+  const pageNumber = activePagination.pageNumber;
+  const activeCursors = activePagination.cursors;
+  const cursor = activeCursors[pageNumber - 1];
+  const maxVisitedPage = activeCursors.length;
 
   const queryParams = useMemo(
     () => ({
@@ -107,8 +115,14 @@ export function RecordsPage() {
   const canGoNext = Boolean(data?.page.has_more && data.page.next_cursor);
   const canGoPrevious = pageNumber > 1;
 
+  // Total hanya dapat dipastikan setelah respons terakhir (has_more=false)
+  // tercapai. Tanpa dukungan count di backend, halaman sebelumnya tidak boleh
+  // menebak total.
+  const responseTotalPages = data && !data.page.has_more ? pageNumber : null;
+  const totalPages = activePagination.totalPages ?? responseTotalPages;
+
   function resetCursorHistory() {
-    setPagination({ filterKey: '', cursors: firstPageCursors() });
+    setPagination(createInitialPagination());
   }
 
   function handleResetFilters() {
@@ -146,24 +160,109 @@ export function RecordsPage() {
       return;
     }
     setPagination((previous) => {
-      const previousCursors =
-        previous.filterKey === filterKey ? previous.cursors : firstPageCursors();
-      return { filterKey, cursors: [...previousCursors, nextCursor] };
+      const current =
+        previous.filterKey === filterKey ? previous : createInitialPagination();
+      const currentPage = current.pageNumber;
+      const cursors = [...current.cursors];
+      cursors[currentPage] = nextCursor;
+      return {
+        ...current,
+        filterKey,
+        cursors,
+        pageNumber: currentPage + 1,
+      };
     });
   }
 
   function handlePreviousPage() {
-    if (isFetching) {
+    if (isFetching || pageNumber <= 1) {
       return;
     }
     setPagination((previous) => {
-      const previousCursors =
-        previous.filterKey === filterKey ? previous.cursors : firstPageCursors();
-      if (previousCursors.length <= 1) {
-        return previous;
-      }
-      return { filterKey, cursors: previousCursors.slice(0, -1) };
+      const current =
+        previous.filterKey === filterKey ? previous : createInitialPagination();
+      return {
+        ...current,
+        filterKey,
+        pageNumber: Math.max(1, current.pageNumber - 1),
+        totalPages: current.totalPages ?? totalPages,
+      };
     });
+  }
+
+  function handleFirstPage() {
+    if (isFetching || pageNumber <= 1) {
+      return;
+    }
+    setPagination((previous) => {
+      const current =
+        previous.filterKey === filterKey ? previous : createInitialPagination();
+      return {
+        ...current,
+        filterKey,
+        pageNumber: 1,
+        totalPages: current.totalPages ?? totalPages,
+      };
+    });
+  }
+
+  function handleLastPage() {
+    if (isFetching || totalPages === null || pageNumber >= totalPages) {
+      return;
+    }
+    if (activeCursors.length < totalPages) {
+      return;
+    }
+    setPagination((previous) => {
+      const current =
+        previous.filterKey === filterKey ? previous : createInitialPagination();
+      return {
+        ...current,
+        filterKey,
+        pageNumber: totalPages,
+        totalPages,
+      };
+    });
+  }
+
+  function handlePageSubmit(target: number): string | null {
+    if (!Number.isInteger(target) || target < 1) {
+      return 'Masukkan nomor halaman berupa angka bulat minimal 1.';
+    }
+    if (isFetching) {
+      return 'Halaman sedang dimuat. Coba lagi setelah selesai.';
+    }
+    if (totalPages !== null && target > totalPages) {
+      return `Nomor halaman harus antara 1 dan ${totalPages}.`;
+    }
+    if (target === pageNumber) {
+      return null;
+    }
+    if (target <= maxVisitedPage) {
+      setPagination((previous) => {
+        const current =
+          previous.filterKey === filterKey ? previous : createInitialPagination();
+        return {
+          ...current,
+          filterKey,
+          pageNumber: target,
+          totalPages: current.totalPages ?? totalPages,
+        };
+      });
+      return null;
+    }
+    if (
+      target === maxVisitedPage + 1 &&
+      pageNumber === maxVisitedPage &&
+      canGoNext
+    ) {
+      handleNextPage();
+      return null;
+    }
+    if (totalPages === null) {
+      return `Halaman ${target} belum dapat diakses langsung. Gunakan tombol Berikutnya untuk maju.`;
+    }
+    return `Nomor halaman harus antara 1 dan ${totalPages}.`;
   }
 
   const recordCount = data?.data.length ?? 0;
@@ -171,18 +270,16 @@ export function RecordsPage() {
   if (isError) {
     summaryText = 'Data records gagal dimuat.';
   } else if (data) {
-    summaryText = `Menampilkan ${recordCount} data di halaman ${pageNumber} (batas ${data.page.limit}/halaman) · ${
-      data.page.has_more ? 'masih ada data berikutnya' : 'akhir daftar'
-    }${isFetching ? ' · memperbarui...' : ''}`;
+    summaryText = `Menampilkan ${recordCount} record di halaman ${pageNumber} · ${
+      data.page.has_more ? 'masih ada data berikutnya' : 'halaman terakhir'
+    }${isFetching && !isPending ? ' · memperbarui...' : ''}`;
   }
 
   return (
     <div className="space-y-6 sm:space-y-8">
       <PageHeader
-        eyebrow="Data"
         title="Records"
-        description="Telusuri record dari server dengan pencarian kode atau nama, filter kategori dan status, serta pengurutan tanggal dibuat atau nominal. Data dimuat per halaman menggunakan cursor."
-        actions={<Badge variant="neutral">Hanya baca</Badge>}
+        description="Telusuri record berdasarkan kode atau nama, saring kategori dan status, lalu urutkan hasilnya."
       />
 
       <RecordsFilterPanel
@@ -206,21 +303,13 @@ export function RecordsPage() {
         as="section"
         aria-labelledby="records-list-title"
         aria-busy={isFetching && !isPending}
-        className="overflow-hidden"
+        className="min-w-0 overflow-hidden"
       >
         <CardHeader
           className="border-b border-border px-4 py-4 sm:px-5"
           titleId="records-list-title"
           title="Daftar record"
           description={<span role="status" aria-live="polite">{summaryText}</span>}
-          actions={
-            data ? (
-              <>
-                <Badge variant="primary">Halaman {pageNumber}</Badge>
-                <Badge variant="neutral">{recordCount} data</Badge>
-              </>
-            ) : undefined
-          }
         />
 
         {isPending ? (
@@ -271,13 +360,18 @@ export function RecordsPage() {
         ) : null}
 
         <RecordsPagination
+          key={filterKey}
           pageNumber={pageNumber}
+          totalPages={totalPages}
           hasPrevious={canGoPrevious}
           hasNext={canGoNext}
           disabled={isFetching}
           isLoadingPage={isFetching && !isPending}
+          onFirst={handleFirstPage}
           onPrevious={handlePreviousPage}
           onNext={handleNextPage}
+          onLast={handleLastPage}
+          onPageSubmit={handlePageSubmit}
         />
       </Card>
     </div>

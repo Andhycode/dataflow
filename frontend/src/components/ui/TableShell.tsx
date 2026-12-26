@@ -4,12 +4,14 @@ import { cn } from '../../utils/cn';
 export interface TableShellProps extends ComponentPropsWithoutRef<'div'> {
   label: string;
   tableClassName?: string;
+  minWidthClassName?: string;
   children: ReactNode;
 }
 
 export function TableShell({
   label,
   tableClassName,
+  minWidthClassName = 'min-w-[46rem]',
   className,
   children,
   ...props
@@ -23,7 +25,7 @@ export function TableShell({
       {...props}
     >
       <table
-        className={cn('w-full min-w-[46rem] border-collapse text-left', tableClassName)}
+        className={cn('w-full border-collapse text-left', minWidthClassName, tableClassName)}
       >
         {children}
       </table>

@@ -11,15 +11,15 @@ import { Skeleton } from '../ui/Skeleton';
 import { TableShell } from '../ui/TableShell';
 
 const headerCellClass =
-  'whitespace-nowrap border-b border-border px-3 py-3 text-meta font-semibold uppercase tracking-[0.08em] text-muted sm:px-4';
+  'whitespace-nowrap border-b border-border px-2 py-2.5 text-meta font-semibold uppercase tracking-[0.08em] text-muted xl:px-3.5 xl:py-3';
 
-const cellClass = 'px-3 py-3.5 sm:px-4';
+const cellClass = 'px-2 py-3 align-middle xl:px-3.5';
 
-const skeletonWidths = ['w-20', 'w-36', 'w-20', 'w-16', 'w-24', 'w-28'];
+const skeletonWidths = ['w-20', 'w-32', 'w-20', 'w-16', 'w-24', 'w-28'];
 
 function RecordsTableHead() {
   return (
-    <thead className="bg-surface-muted/60">
+    <thead className="bg-surface-muted/50">
       <tr>
         <th scope="col" className={cn(headerCellClass, 'text-left')}>
           Kode
@@ -47,13 +47,13 @@ function RecordsTableHead() {
 function RecordMobileCard({ record }: { record: RecordItem }) {
   const status = getStatusMeta(record.status);
   return (
-    <li className="p-4">
+    <li className="p-4 transition-colors hover:bg-surface-muted/20">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <code className="rounded bg-surface-muted px-1.5 py-0.5 text-meta font-medium text-foreground">
+          <code className="inline-block rounded-md border border-border/80 bg-surface-muted px-1.5 py-0.5 text-meta font-medium text-foreground">
             {record.code}
           </code>
-          <p className="mt-2 break-words text-body font-medium leading-6 text-foreground">
+          <p className="mt-2 break-words text-label font-medium leading-5 text-foreground">
             {record.name}
           </p>
         </div>
@@ -61,18 +61,18 @@ function RecordMobileCard({ record }: { record: RecordItem }) {
           {status.label}
         </Badge>
       </div>
-      <div className="mt-3 flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0 text-label text-muted">
-          <p>{getCategoryLabel(record.category)}</p>
+      <div className="mt-3 flex items-end justify-between gap-3">
+        <div className="min-w-0 text-meta text-muted">
+          <p className="break-words">{getCategoryLabel(record.category)}</p>
           <time
             dateTime={record.created_at}
             title={record.created_at}
-            className="mt-1 block text-meta text-muted"
+            className="mt-1 block"
           >
             {formatDateTime(record.created_at)}
           </time>
         </div>
-        <p className="shrink-0 text-body font-semibold tabular-nums text-foreground">
+        <p className="shrink-0 text-label font-semibold tabular-nums text-foreground">
           {formatAmount(record.amount)}
         </p>
       </div>
@@ -83,7 +83,11 @@ function RecordMobileCard({ record }: { record: RecordItem }) {
 export function RecordsTable({ records }: { records: RecordItem[] }) {
   return (
     <>
-      <TableShell label="Tabel records" className="hidden md:block">
+      <TableShell
+        label="Tabel records"
+        minWidthClassName="min-w-[40rem]"
+        className="hidden md:block"
+      >
         <caption className="sr-only">Daftar record DataFlow</caption>
         <RecordsTableHead />
         <tbody>
@@ -92,14 +96,16 @@ export function RecordsTable({ records }: { records: RecordItem[] }) {
             return (
               <tr
                 key={record.id}
-                className="border-b border-border/80 transition-colors last:border-0 hover:bg-surface-muted/35"
+                className="border-b border-border/70 transition-colors last:border-0 hover:bg-surface-muted/40"
               >
                 <td className={cn(cellClass, 'whitespace-nowrap')}>
-                  <code className="rounded bg-surface-muted px-1.5 py-0.5 text-meta font-medium text-foreground">
+                  <code className="rounded-md border border-border/80 bg-surface-muted px-1.5 py-0.5 text-meta font-medium text-foreground">
                     {record.code}
                   </code>
                 </td>
-                <td className={cn(cellClass, 'text-label text-foreground')}>{record.name}</td>
+                <td className={cn(cellClass, 'break-words text-label text-foreground')}>
+                  {record.name}
+                </td>
                 <td className={cn(cellClass, 'whitespace-nowrap text-label text-muted')}>
                   {getCategoryLabel(record.category)}
                 </td>
@@ -127,7 +133,7 @@ export function RecordsTable({ records }: { records: RecordItem[] }) {
         </tbody>
       </TableShell>
 
-      <ul aria-label="Daftar record" className="divide-y divide-border/80 md:hidden">
+      <ul aria-label="Daftar record" className="divide-y divide-border/70 md:hidden">
         {records.map((record) => (
           <RecordMobileCard key={record.id} record={record} />
         ))}
@@ -161,14 +167,14 @@ export function RecordsTableSkeleton() {
         ))}
       </div>
       <div className="hidden overflow-x-auto md:block" aria-hidden="true">
-        <table className="w-full min-w-[46rem] border-collapse text-left">
+        <table className="w-full min-w-[40rem] border-collapse text-left">
           <caption className="sr-only">Memuat daftar record</caption>
           <RecordsTableHead />
           <tbody>
             {Array.from({ length: 6 }, (_, rowIndex) => (
-              <tr key={rowIndex} className="border-b border-border/80 last:border-0">
+              <tr key={rowIndex} className="border-b border-border/70 last:border-0">
                 {skeletonWidths.map((width, cellIndex) => (
-                  <td key={cellIndex} className={cn(cellClass, 'py-4')}>
+                  <td key={cellIndex} className={cellClass}>
                     <Skeleton
                       className={cn('h-4', width, cellIndex === 4 && 'ml-auto')}
                     />

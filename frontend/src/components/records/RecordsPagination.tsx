@@ -1,7 +1,289 @@
-import { Pagination, type PaginationProps } from '../ui/Pagination';
+import { useId, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { Button } from '../ui/Button';
 
-export type RecordsPaginationProps = Omit<PaginationProps, 'ariaLabel' | 'itemLabel'>;
+export interface RecordsPaginationProps {
+  pageNumber: number;
+  totalPages: number | null;
+  hasPrevious: boolean;
+  hasNext: boolean;
+  disabled: boolean;
+  isLoadingPage: boolean;
+  onFirst: () => void;
+  onPrevious: () => void;
+  onNext: () => void;
+  onLast: () => void;
+  /** Kembalikan pesan error bila halaman tidak dapat dituju, atau null bila valid. */
+  onPageSubmit: (page: number) => string | null;
+}
 
-export function RecordsPagination(props: RecordsPaginationProps) {
-  return <Pagination {...props} ariaLabel="Navigasi halaman records" itemLabel="records" />;
+function FirstIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="size-4"
+      aria-hidden="true"
+    >
+      <path d="m11 17-5-5 5-5M18 17l-5-5 5-5" />
+    </svg>
+  );
+}
+
+function PreviousIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="size-4"
+      aria-hidden="true"
+    >
+      <path d="m15 18-6-6 6-6" />
+    </svg>
+  );
+}
+
+function NextIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="size-4"
+      aria-hidden="true"
+    >
+      <path d="m9 18 6-6-6-6" />
+    </svg>
+  );
+}
+
+function LastIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="size-4"
+      aria-hidden="true"
+    >
+      <path d="m13 17 5-5-5-5M6 17l5-5-5-5" />
+    </svg>
+  );
+}
+
+export function RecordsPagination({
+  pageNumber,
+  totalPages,
+  hasPrevious,
+  hasNext,
+  disabled,
+  isLoadingPage,
+  onFirst,
+  onPrevious,
+  onNext,
+  onLast,
+  onPageSubmit,
+}: RecordsPaginationProps) {
+  const inputId = useId();
+  const statusId = useId();
+  const errorId = useId();
+  const [draft, setDraft] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const pageValue = draft ?? String(pageNumber);
+  const firstDisabled = disabled || !hasPrevious;
+  const previousDisabled = disabled || !hasPrevious;
+  const nextDisabled = disabled || !hasNext;
+  const lastDisabled =
+    disabled || totalPages === null || pageNumber >= totalPages;
+
+  const statusText = isLoadingPage
+    ? 'Memuat halaman...'
+    : totalPages === null
+      ? 'Total halaman belum diketahui.'
+      : `Total ${totalPages} halaman.`;
+
+  const describedBy = [
+    error ? errorId : null,
+    !error && totalPages === null && !isLoadingPage ? statusId : null,
+  ]
+    .filter(Boolean)
+    .join(' ') || undefined;
+
+  function clearInputState() {
+    setDraft(null);
+    setError(null);
+  }
+
+  function runAction(action: () => void) {
+    clearInputState();
+    action();
+  }
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (disabled) {
+      return;
+    }
+
+    const trimmed = pageValue.trim();
+    if (!/^\d+$/.test(trimmed)) {
+      setError('Masukkan nomor halaman berupa angka bulat minimal 1.');
+      return;
+    }
+
+    const target = Number(trimmed);
+    if (!Number.isSafeInteger(target) || target < 1) {
+      setError('Masukkan nomor halaman berupa angka bulat minimal 1.');
+      return;
+    }
+
+    const nextError = onPageSubmit(target);
+    if (nextError) {
+      setError(nextError);
+      return;
+    }
+
+    setError(null);
+    setDraft(null);
+  }
+
+  function handleInputKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      clearInputState();
+    }
+  }
+
+  return (
+    <footer className="border-t border-border px-4 py-4 sm:px-5">
+      <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+        <p
+          id={statusId}
+          role="status"
+          aria-live="polite"
+          className="text-meta text-muted"
+        >
+          {statusText}
+        </p>
+
+        <nav
+          aria-label="Navigasi halaman records"
+          aria-busy={disabled || undefined}
+          className="flex flex-wrap items-center gap-1.5 sm:gap-2"
+        >
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => runAction(onFirst)}
+            disabled={firstDisabled}
+            aria-label="Halaman pertama"
+            title="Halaman pertama"
+          >
+            <FirstIcon />
+            <span className="hidden md:inline lg:hidden xl:inline">Pertama</span>
+          </Button>
+
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => runAction(onPrevious)}
+            disabled={previousDisabled}
+            aria-label="Halaman sebelumnya"
+            title="Halaman sebelumnya"
+          >
+            <PreviousIcon />
+            <span className="hidden sm:inline">Sebelumnya</span>
+          </Button>
+
+          <form onSubmit={handleSubmit} noValidate className="flex items-center">
+            <div className="flex items-center gap-1 rounded-lg border border-border bg-surface-muted/70 py-1 pl-1.5 pr-2 sm:gap-1.5 sm:pl-2.5">
+              <label
+                htmlFor={inputId}
+                className="sr-only text-meta text-muted sm:not-sr-only"
+              >
+                Halaman
+              </label>
+              <input
+                id={inputId}
+                name="page"
+                type="text"
+                inputMode="numeric"
+                autoComplete="off"
+                value={pageValue}
+                onChange={(event) => {
+                  setDraft(event.target.value);
+                  if (error) {
+                    setError(null);
+                  }
+                }}
+                onKeyDown={handleInputKeyDown}
+                disabled={disabled}
+                aria-invalid={error ? true : undefined}
+                aria-describedby={describedBy}
+                className="focus-ring h-7 w-11 rounded-md border border-control-border bg-background px-1 text-center text-label font-semibold tabular-nums text-foreground transition-colors disabled:cursor-not-allowed disabled:border-border disabled:bg-surface-muted disabled:text-muted disabled:opacity-70"
+              />
+              <span
+                className="text-meta tabular-nums text-muted"
+                title={
+                  totalPages === null
+                    ? 'Total halaman belum diketahui'
+                    : `Dari ${totalPages} halaman`
+                }
+              >
+                / {totalPages ?? '?'}
+              </span>
+            </div>
+          </form>
+
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => runAction(onNext)}
+            disabled={nextDisabled}
+            aria-label="Halaman berikutnya"
+            title="Halaman berikutnya"
+          >
+            <span className="hidden sm:inline">Berikutnya</span>
+            <NextIcon />
+          </Button>
+
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => runAction(onLast)}
+            disabled={lastDisabled}
+            aria-label="Halaman terakhir"
+            title={
+              totalPages === null
+                ? 'Halaman terakhir belum diketahui'
+                : 'Halaman terakhir'
+            }
+          >
+            <span className="hidden md:inline lg:hidden xl:inline">Terakhir</span>
+            <LastIcon />
+          </Button>
+        </nav>
+      </div>
+
+      {error ? (
+        <p id={errorId} role="alert" className="mt-2 text-meta font-medium text-danger">
+          {error}
+        </p>
+      ) : null}
+    </footer>
+  );
 }

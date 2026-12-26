@@ -54,7 +54,7 @@ export function RecordsFilterPanel({
       <CardHeader
         titleId="records-filter-title"
         title="Pencarian & filter"
-        description="Pencarian kode atau nama, filter kategori/status, dan urutan langsung ke API records."
+        description="Cari berdasarkan kode atau nama, lalu saring kategori, status, dan urutan."
         actions={
           hasActiveFilters ? (
             <Button variant="outline" size="sm" onClick={onResetFilters}>
