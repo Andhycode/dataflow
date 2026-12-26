@@ -473,13 +473,15 @@ mencegah horizontal overflow.
   timeout 25 detik dan mengembalikan `response.data.data`;
   `hooks/useDashboard.ts` memakai query key `['dashboard']`, meneruskan
   `AbortSignal`, `retry: false`. Tidak ada polling atau state manager tambahan.
-- `pages/DashboardPage.tsx` menampilkan PageHeader, badge "Statistik di-cache 5
-  menit", tautan ke `/records`, empat kartu ringkasan
-  (Total/Aktif/Nonaktif/Menunggu dengan persentase), `StatusDistributionCard`
-  (donut SVG dengan `role="img"` dan label aksesibel),
-  `CategoryDistributionCard` (bar CSS dengan lebar proporsional), dan kartu
-  "Record terbaru" yang memakai `RecordsTable` (5 record, selalu live).
-  Tersedia skeleton, error + retry manual, dan empty state; angka dan
+- `pages/DashboardPage.tsx` menampilkan PageHeader ringkas (tanpa eyebrow/badge
+  cache) dengan tautan ke `/records`, empat kartu ringkasan
+  (Total/Aktif/Nonaktif/Menunggu dengan persentase dan `tabular-nums`), grid
+  distribusi dua kolom sejak `lg` (rasio 0.9/1.5 pada `xl`),
+  `StatusDistributionCard` (donut SVG dengan `role="img"` dan label
+  aksesibel), `CategoryDistributionCard` (bar CSS solid dengan lebar
+  proporsional), dan kartu "Record terbaru" dengan `CardHeader` +
+  `RecordsTable` (5 record, selalu live). Tersedia skeleton, error + retry
+  manual, dan empty state memakai komponen state bersama; angka dan
   persentase diformat `id-ID` lewat `utils/dashboard.ts`.
 - Records dan Users memakai kartu mobile di `<768px` (bukan tabel yang
   diperkecil) dan tabel desktop di `≥768px`; tabel desktop tetap memiliki

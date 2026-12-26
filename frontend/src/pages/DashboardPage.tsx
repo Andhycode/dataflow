@@ -4,7 +4,6 @@ import { DashboardSkeleton } from '../components/dashboard/DashboardSkeleton';
 import { DashboardSummaryCards } from '../components/dashboard/DashboardSummaryCards';
 import { StatusDistributionCard } from '../components/dashboard/StatusDistributionCard';
 import { RecordsTable } from '../components/records/RecordsTable';
-import { Badge } from '../components/ui/Badge';
 import { Card } from '../components/ui/Card';
 import { CardHeader } from '../components/ui/CardHeader';
 import { EmptyState } from '../components/ui/EmptyState';
@@ -20,21 +19,15 @@ export function DashboardPage() {
   return (
     <div className="space-y-6 sm:space-y-8">
       <PageHeader
-        eyebrow="Overview"
         title="Dashboard"
-        description="Ringkasan kondisi dataset dari statistik agregat yang di-cache hingga 5 menit, mulai dari total record dan distribusi status/kategori, serta 5 record terbaru yang selalu dibaca langsung dari database."
+        description="Ringkasan dataset dan 5 record terbaru."
         actions={
-          <>
-            <Badge variant="primary">
-              Statistik di-cache 5 menit
-            </Badge>
-            <Link
-              to="/records"
-              className={buttonClassName({ variant: 'outline', size: 'sm' })}
-            >
-              Kelola records
-            </Link>
-          </>
+          <Link
+            to="/records"
+            className={buttonClassName({ variant: 'outline', size: 'sm' })}
+          >
+            Lihat records
+          </Link>
         }
       />
 
@@ -56,23 +49,27 @@ export function DashboardPage() {
         <>
           <DashboardSummaryCards summary={data.summary} />
 
-          <div className="grid gap-5 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.5fr)]">
+          <div className="grid min-w-0 gap-5 lg:grid-cols-2 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.5fr)]">
             <StatusDistributionCard statuses={data.statuses} total={data.summary.total} />
             <CategoryDistributionCard categories={data.categories} total={data.summary.total} />
           </div>
 
-          <Card as="section" aria-labelledby="recent-records-title" className="overflow-hidden">
+          <Card
+            as="section"
+            aria-labelledby="recent-records-title"
+            className="min-w-0 overflow-hidden"
+          >
             <CardHeader
               className="border-b border-border px-4 py-4 sm:px-5"
               titleId="recent-records-title"
               title="Record terbaru"
-              description="5 record dengan tanggal dibuat terbaru, selalu dibaca langsung dari database."
+              description="5 record dengan tanggal dibuat terbaru."
               actions={
                 <Link
                   to="/records"
                   className={buttonClassName({ variant: 'outline', size: 'sm' })}
                 >
-                  Lihat semua records
+                  Semua records
                 </Link>
               }
             />

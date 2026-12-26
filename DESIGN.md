@@ -10,6 +10,8 @@ Dokumen ini adalah **single source of truth** untuk redesign UI DataFlow. Implem
 > **Status Phase 2:** token Quiet Precision pada bagian 2.1 dan elevation bagian 5 sudah diterapkan di `frontend/src/styles/index.css` serta `theme-color` di `frontend/index.html`. Application Shell sudah memakai token ini; redesign halaman Dashboard, Records, Users, dan Foundation belum dilakukan.
 >
 > **Status Phase 3:** komponen UI reusable di `frontend/src/components/ui/` sudah diselaraskan dengan Quiet Precision: `CardHeader`, varian `Badge` semantik termasuk `info`, role badge netral, gaya kontrol bersama untuk `Input`/`Select`, `Pagination` yang lebih jelas, state bersama (`EmptyState`, `ErrorState`, `Skeleton`), dan `TableShell` untuk wrapper tabel. Integrasi state hanya mengganti markup duplikat tanpa mengubah logika atau struktur halaman; redesign halaman Dashboard, Records, Users, dan Foundation tetap belum dilakukan.
+>
+> **Status Phase 4.1:** redesign visual Dashboard selesai dengan Quiet Precision: PageHeader ringkas tanpa eyebrow/metadata cache, kartu ringkasan dengan angka `tabular-nums`, distribusi status/kategori tanpa gradient atau glow, grid distribusi seimbang, recent records memakai `CardHeader`/`TableShell`, serta state `Skeleton`/`ErrorState`/`EmptyState` bersama. Alur data, API, cache, routing, dan halaman Records/Users/Foundation/Login/Register tidak berubah.
 
 ---
 
@@ -303,3 +305,5 @@ Token Quiet Precision sudah aktif di `frontend/src/styles/index.css` pada Phase 
 8. `FoundationPage` belum diaudit ulang pada Phase 2; halaman tersebut tetap memakai token global, sedangkan redesign halaman dilakukan pada phase berikutnya.
 
 Phase 3 menambahkan komponen bersama `CardHeader`, `EmptyState`, `ErrorState`, `Skeleton`, dan `TableShell` di `frontend/src/components/ui/`, serta `fieldStyles.ts` untuk kelas dasar `Input`/`Select`. `Badge` memiliki varian `info`, role pengguna selalu memakai badge netral, `Pagination` memakai penanda halaman aktif yang eksplisit, dan halaman data memakai komponen state bersama tanpa perubahan API, routing, RBAC, atau business logic.
+
+Phase 4.1 menerapkan Quiet Precision pada Dashboard: PageHeader ringkas, kartu ringkasan dengan ikon tenang dan angka `tabular-nums`, distribusi status/kategori tanpa gradient/glow, grid distribusi dua kolom seimbang sejak `lg` (rasio 0.9/1.5 pada `xl`), recent records dengan `CardHeader`/`TableShell`, serta state bersama `Skeleton`/`ErrorState`/`EmptyState`. Tidak ada perubahan API, cache, data fetching, routing, RBAC, atau halaman lain.
