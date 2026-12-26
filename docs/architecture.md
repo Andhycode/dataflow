@@ -76,7 +76,9 @@ di `docs/mvp-design.md`.
   memoles Records/Users dengan kartu mobile (`<768px`) dan tabel desktop
   (`≥768px`) (lihat bagian Stage 15). Stage 15.1 menambahkan timeout client
   dashboard 25 detik, single-flight cache yang menghormati cancellation,
-  normalisasi slice, dan perbaikan kontras/test.
+  normalisasi slice, dan perbaikan kontras/test. Redesign **Quiet Precision**
+  Phase 2 menerapkan token netral near-black dan application shell solid-border
+  tanpa blur/glow dekoratif (lihat `DESIGN.md`).
 - Development: Vite mem-proxy `/api` dan `/healthz` ke backend Go. Target
   proxy diatur lewat `DEV_PROXY_TARGET` (default `http://127.0.0.1:8080`).
 - `VITE_API_BASE_URL` opsional berisi **origin** backend (skema + host + port,
@@ -101,27 +103,33 @@ Komponen memakai token semantik, bukan palet mentah.
 
 | Token | Nilai | Peran |
 |-------|-------|-------|
-| `background` | `#070b12` | Latar halaman |
-| `surface` | `#0d1420` | Card, sidebar, header |
-| `surface-muted` | `#141d2b` | Latar sekunder, item nonaktif |
-| `border` | `#223044` | Garis pemisah, border card/badge dekoratif |
-| `control-border` | `#52657f` | Border input, button outline, tombol menu (kontras ≥3:1) |
-| `foreground` | `#f4f7fb` | Teks utama |
-| `muted` | `#94a3b8` | Teks sekunder/metadata, placeholder |
+| `background` | `#09090b` | Latar halaman near-black netral |
+| `surface` | `#111113` | Card, sidebar, header |
+| `surface-muted` | `#18181b` | Latar sekunder, hover, item nonaktif |
+| `surface-raised` | `#222226` | Popover, dialog, elemen mengambang |
+| `border` | `#27272a` | Garis pemisah, border card/badge dekoratif |
+| `border-strong` | `#3f3f46` | Hover/aktif, pembatas yang perlu emphasis |
+| `control-border` | `#71717a` | Border input, button outline, tombol menu (kontras ≥3:1) |
+| `foreground` | `#fafafa` | Teks utama |
+| `muted` | `#a1a1aa` | Teks sekunder/metadata, placeholder |
 | `primary` | `#34d399` | Aksi utama, tautan aktif |
-| `secondary` | `#263449` | Aksi sekunder |
+| `secondary` | `#27272a` | Aksi sekunder netral |
 | `success` | `#34d399` | Status sehat/berhasil |
 | `warning` | `#fbbf24` | Status degraded/peringatan |
 | `danger` | `#fb7185` | Error, aksi destruktif |
+| `info` | `#60a5fa` | Informasi netral |
 | `ring` | `#34d399` | Focus ring |
 
 Token turunan: `primary-hover`, `primary-foreground`, `secondary-hover`,
-`secondary-foreground`, dan pasangan `*-foreground` untuk success/warning/
-danger. Kontras pasangan teks/latar dijaga untuk keterbacaan pada palet gelap:
-`foreground`/`muted`/`primary`/`warning`/`danger` terhadap `surface` berada di
-atas WCAG AA (4.5:1), `control-border` terhadap `surface` ≥3:1, dan
-`primary-foreground` terhadap `primary` 7,6:1. `body` memakai latar gelap dengan
-gradien radial halus; `::selection` memakai aksen primary transparan.
+`secondary-foreground`, `info-foreground`, dan pasangan `*-foreground` untuk
+success/warning/danger. Kontras pasangan teks/latar dijaga untuk keterbacaan
+pada palet gelap: `foreground`/`muted`/`primary`/`warning`/`danger` terhadap
+`surface` berada di atas WCAG AA (4.5:1), `control-border` terhadap `surface`
+≥3:1, dan `primary-foreground` terhadap `primary` 9:1. `body` memakai latar
+near-black solid `#09090b` tanpa gradien; `::selection` memakai aksen primary
+transparan. Elevasi memakai `shadow-card` (`0 1px 2px rgb(0 0 0 / 0.35)`) dan
+`shadow-raised` (`0 12px 32px rgb(0 0 0 / 0.45)`), tanpa glow atau shadow
+berwarna.
 
 **Tipografi dan spacing**
 
@@ -137,8 +145,9 @@ gradien radial halus; `::selection` memakai aksen primary transparan.
 
 Font sans memakai system UI stack (`--font-sans`), kode memakai monospace
 system (`--font-mono`). Spacing memakai skala dasar 4px; lebar konten maksimal
-`max-w-content` = 80rem. Radius yang dipakai: `md` 8px (tombol, input,
-navigasi) dan `lg` 12px (card, item daftar). Shadow semantik `shadow-card`.
+`max-w-content` = 80rem. Radius yang dipakai: `md` 8px, `lg` 12px (tombol,
+input, navigasi, item daftar), dan `xl` 16px (card/panel). Shadow semantik
+`shadow-card` dan `shadow-raised`.
 Focus memakai utilitas `focus-ring` (`:focus-visible`, outline 2px solid warna
 `ring`, offset 2px). Skip link memakai utilitas `skip-link` yang mempertahankan
 padding saat fokus. Animasi dan smooth scroll dinonaktifkan saat
@@ -159,9 +168,11 @@ konten, dan footer. `AppNavigation` dipakai bersama oleh sidebar dan panel
 mobile. Panel menu selalu dirender dengan atribut `hidden` saat tertutup
 sehingga `aria-controls` pada tombol menu selalu menunjuk elemen yang ada;
 tombol memakai `aria-expanded`. Menu menutup saat navigasi dipilih, saat
-breakpoint mencapai desktop (`min-width: 1024px`), dan dengan Escape sambil
-mengembalikan fokus ke tombol menu. Elemen lebar seperti grid/kartu memakai
-`min-w-0`/`flex-wrap` untuk mencegah horizontal overflow.
+breakpoint mencapai desktop (`min-width: 1024px`), dengan Escape sambil
+mengembalikan fokus ke tombol menu, dan saat klik di luar panel/tombol menu.
+Sidebar dan header memakai surface solid dengan border 1px tanpa blur/glow
+dekoratif. Elemen lebar seperti grid/kartu memakai `min-w-0`/`flex-wrap` untuk
+mencegah horizontal overflow.
 
 **Struktur komponen dasar**
 

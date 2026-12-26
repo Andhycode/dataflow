@@ -7,7 +7,7 @@
 
 Dokumen ini adalah **single source of truth** untuk redesign UI DataFlow. Implementasi berikutnya harus mengikuti token, prinsip, dan aturan penggunaan di dokumen ini tanpa mengubah API, backend, database, RBAC, atau business logic.
 
-> **Status Phase 1:** dokumen spesifikasi target. Token Quiet Precision di bawah **belum diterapkan** ke `frontend/src/styles/index.css`; file tersebut masih memakai token baseline Stage 15. Implementasi token dilakukan pada phase berikutnya.
+> **Status Phase 2:** token Quiet Precision pada bagian 2.1 dan elevation bagian 5 sudah diterapkan di `frontend/src/styles/index.css` serta `theme-color` di `frontend/index.html`. Application Shell sudah memakai token ini; redesign halaman Dashboard, Records, Users, dan Foundation belum dilakukan.
 
 ---
 
@@ -287,16 +287,15 @@ Aturan:
 
 ---
 
-## 10. Peta Implementasi Token (Phase Berikutnya)
+## 10. Status Implementasi Token
 
-Saat token ini diterapkan, perubahan utama dilakukan di `frontend/src/styles/index.css` dengan struktur Tailwind CSS v4 yang ada:
+Token Quiet Precision sudah aktif di `frontend/src/styles/index.css` pada Phase 2:
 
-1. Tambahkan token baru di `:root`: `--df-surface-raised`, `--df-border-strong`, `--df-info`, `--df-info-foreground`.
-2. Ganti nilai token warna di `:root` dengan palet Quiet Precision pada bagian 2.1.
-3. Petakan token baru di `@theme inline`: `--color-surface-raised`, `--color-border-strong`, `--color-info`, `--color-info-foreground`, dan `--shadow-raised`.
-4. Perbarui `--df-shadow-card` dan `--df-focus-ring-*` bila diperlukan sesuai bagian 5–6.
-5. Hapus radial gradient background dan efek dekoratif saat redesign shell/komponen dilakukan.
-6. Perbarui `theme-color` di `frontend/index.html` menjadi `#09090B`.
-7. Sinkronkan `docs/architecture.md` dan galeri `/foundation` setelah implementasi.
-
-**File CSS yang belum diubah pada Phase 1:** `frontend/src/styles/index.css` masih memakai nilai baseline Stage 15 (`#070b12`, `#0d1420`, `#141d2b`, `#223044`, `#5a6d87`, `#f4f7fb`, `#94a3b8`, `#042f21`, `#263449`, `#33465f`, `#e2e8f0`, `#451a03`, `#4c0519`) dan masih memuat radial gradient background. Jangan menganggap token target sudah aktif sebelum file tersebut diubah.
+1. Token baru `--df-surface-raised`, `--df-border-strong`, `--df-info`, `--df-info-foreground`, dan `--df-shadow-raised` tersedia di `:root`.
+2. Nilai token warna di `:root` sudah memakai palet Quiet Precision bagian 2.1.
+3. Token dipetakan di `@theme inline`: `--color-surface-raised`, `--color-border-strong`, `--color-info`, `--color-info-foreground`, dan `--shadow-raised`.
+4. `--df-shadow-card` dan `--df-shadow-raised` mengikuti bagian 5.
+5. Radial gradient background dihapus; body memakai background solid `--df-background`.
+6. `theme-color` di `frontend/index.html` sudah `#09090b`.
+7. `docs/architecture.md` sudah disinkronkan untuk palet dan token.
+8. `FoundationPage` belum diaudit ulang pada Phase 2; halaman tersebut tetap memakai token global, sedangkan redesign halaman dilakukan pada phase berikutnya.

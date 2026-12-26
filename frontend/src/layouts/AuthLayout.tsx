@@ -11,14 +11,11 @@ export function AuthLayout() {
         Lewati ke konten utama
       </a>
 
-      <header className="border-b border-border/70 bg-surface/50 backdrop-blur-xl">
+      <header className="border-b border-border bg-surface">
         <div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
           <Brand subtitle="Workspace data" />
           <span className="hidden items-center gap-2 text-meta text-muted sm:inline-flex">
-            <span
-              className="size-1.5 rounded-full bg-primary shadow-[0_0_10px_color-mix(in_srgb,var(--df-primary)_80%,transparent)]"
-              aria-hidden="true"
-            />
+            <span className="size-1.5 rounded-full bg-success" aria-hidden="true" />
             Akses aman
           </span>
         </div>
@@ -34,7 +31,7 @@ export function AuthLayout() {
         </div>
       </main>
 
-      <footer className="px-4 py-5 text-center text-meta text-muted sm:px-6">
+      <footer className="border-t border-border px-4 py-5 text-center text-meta text-muted sm:px-6">
         DataFlow — pengelolaan dataset untuk kebutuhan data berskala besar.
       </footer>
     </div>

@@ -6,7 +6,7 @@ import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { useAuth } from "../context/authContext";
 import type { UserRole } from "../types/api";
-import { getRoleBadgeVariant, getRoleLabel } from "../utils/roles";
+import { getRoleLabel } from "../utils/roles";
 
 const PAGE_TITLES: Record<string, string> = {
   "/app": "Dashboard",
@@ -32,10 +32,10 @@ function AccountPanel({
   onLogout: () => void;
 }) {
   return (
-    <div className="rounded-xl border border-border bg-surface-muted/60 p-3">
+    <div className="rounded-xl border border-border bg-surface-muted p-3">
       <div className="flex min-w-0 items-center gap-3">
         <span
-          className="grid size-9 shrink-0 place-items-center rounded-lg border border-primary/20 bg-primary/10 text-meta font-semibold text-primary"
+          className="grid size-9 shrink-0 place-items-center rounded-lg border border-border-strong bg-surface-raised text-meta font-semibold text-foreground"
           aria-hidden="true"
         >
           {getInitials(email)}
@@ -48,7 +48,7 @@ function AccountPanel({
             {email ?? "—"}
           </p>
           {role ? (
-            <Badge variant={getRoleBadgeVariant(role)} className="mt-1.5">
+            <Badge variant="neutral" className="mt-1.5">
               {getRoleLabel(role)}
             </Badge>
           ) : null}
@@ -83,6 +83,7 @@ export function RootLayout() {
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const menuPanelRef = useRef<HTMLDivElement>(null);
   const pageTitle = PAGE_TITLES[location.pathname] ?? "Workspace";
 
   useEffect(() => {
@@ -111,8 +112,26 @@ export function RootLayout() {
       }
     }
 
+    function handlePointerDown(event: PointerEvent) {
+      const target = event.target;
+      if (!(target instanceof Node)) {
+        return;
+      }
+      if (
+        menuPanelRef.current?.contains(target) ||
+        menuButtonRef.current?.contains(target)
+      ) {
+        return;
+      }
+      setMenuOpen(false);
+    }
+
     document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
+    document.addEventListener("pointerdown", handlePointerDown);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("pointerdown", handlePointerDown);
+    };
   }, [menuOpen]);
 
   function handleLogout() {
@@ -130,7 +149,7 @@ export function RootLayout() {
       </a>
 
       <div className="lg:grid lg:min-h-screen lg:grid-cols-[17rem_minmax(0,1fr)]">
-        <aside className="sticky top-0 hidden h-screen flex-col border-r border-border/80 bg-surface/70 px-4 py-5 backdrop-blur-xl lg:flex">
+        <aside className="sticky top-0 hidden h-screen flex-col border-r border-border bg-surface px-4 py-5 lg:flex">
           <Brand subtitle="Workspace" />
           <div className="mt-8 flex-1 overflow-y-auto">
             <AppNavigation />
@@ -143,13 +162,13 @@ export function RootLayout() {
         </aside>
 
         <div className="flex min-h-screen min-w-0 flex-col">
-          <header className="sticky top-0 z-30 border-b border-border/80 bg-background/80 backdrop-blur-xl">
+          <header className="sticky top-0 z-30 border-b border-border bg-background">
             <div className="flex h-16 items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
               <div className="min-w-0 lg:hidden">
                 <Brand onNavigate={() => setMenuOpen(false)} />
               </div>
               <div className="hidden min-w-0 lg:block">
-                <p className="text-meta font-medium uppercase tracking-[0.14em] text-muted/80">
+                <p className="text-meta font-semibold uppercase tracking-[0.14em] text-muted">
                   Workspace
                 </p>
                 <p className="truncate text-label font-semibold text-foreground">
@@ -202,9 +221,10 @@ export function RootLayout() {
             </div>
 
             <div
+              ref={menuPanelRef}
               id="mobile-navigation"
               hidden={!menuOpen}
-              className="max-h-[calc(100vh-4rem)] overflow-y-auto border-t border-border/80 bg-surface px-4 py-4 sm:px-6 lg:hidden"
+              className="max-h-[calc(100vh-4rem)] overflow-y-auto border-t border-border bg-surface px-4 py-4 sm:px-6 lg:hidden"
             >
               <div className="flex flex-col gap-5">
                 <AppNavigation onNavigate={() => setMenuOpen(false)} />
@@ -227,7 +247,7 @@ export function RootLayout() {
             </div>
           </main>
 
-          <footer className="border-t border-border/60 px-4 py-4 sm:px-6 lg:px-8">
+          <footer className="border-t border-border px-4 py-4 sm:px-6 lg:px-8">
             <div className="mx-auto flex w-full max-w-content flex-col gap-1 text-meta text-muted sm:flex-row sm:items-center sm:justify-between">
               <span>DataFlow — pengelolaan dataset skala besar.</span>
               <span>Area terproteksi · Hak akses berbasis peran.</span>

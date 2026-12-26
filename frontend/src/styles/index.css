@@ -36,46 +36,53 @@
   --container-content: 80rem;
 }
 
-/* Token semantik dark-only DataFlow. Seluruh komponen memakai token ini agar
- * palet, kontras, dan hierarki visual konsisten tanpa cabang tema terang.
+/* Token semantik dark-only DataFlow — Quiet Precision (DESIGN.md). Seluruh
+ * komponen memakai token ini agar palet, kontras, dan hierarki visual
+ * konsisten tanpa cabang tema terang.
  */
 :root {
   color-scheme: dark;
 
-  --df-background: #070b12;
-  --df-surface: #0d1420;
-  --df-surface-muted: #141d2b;
-  --df-border: #223044;
-  --df-control-border: #5a6d87;
-  --df-foreground: #f4f7fb;
-  --df-muted: #94a3b8;
+  --df-background: #09090b;
+  --df-surface: #111113;
+  --df-surface-muted: #18181b;
+  --df-surface-raised: #222226;
+  --df-border: #27272a;
+  --df-border-strong: #3f3f46;
+  --df-control-border: #71717a;
+  --df-foreground: #fafafa;
+  --df-muted: #a1a1aa;
   --df-primary: #34d399;
   --df-primary-hover: #6ee7b7;
-  --df-primary-foreground: #042f21;
-  --df-secondary: #263449;
-  --df-secondary-hover: #33465f;
-  --df-secondary-foreground: #e2e8f0;
+  --df-primary-foreground: #041f17;
+  --df-secondary: #27272a;
+  --df-secondary-hover: #3f3f46;
+  --df-secondary-foreground: #fafafa;
   --df-success: #34d399;
-  --df-success-foreground: #042f21;
+  --df-success-foreground: #041f17;
   --df-warning: #fbbf24;
   --df-warning-foreground: #451a03;
   --df-danger: #fb7185;
   --df-danger-foreground: #4c0519;
+  --df-info: #60a5fa;
+  --df-info-foreground: #0b1b33;
   --df-ring: #34d399;
 
   --df-focus-ring: var(--df-ring);
   --df-focus-ring-width: 2px;
   --df-focus-ring-offset: 2px;
 
-  --df-shadow-card:
-    inset 0 1px 0 rgb(255 255 255 / 0.035), 0 14px 34px rgb(0 0 0 / 0.24);
+  --df-shadow-card: 0 1px 2px rgb(0 0 0 / 0.35);
+  --df-shadow-raised: 0 12px 32px rgb(0 0 0 / 0.45);
 }
 
 @theme inline {
   --color-background: var(--df-background);
   --color-surface: var(--df-surface);
   --color-surface-muted: var(--df-surface-muted);
+  --color-surface-raised: var(--df-surface-raised);
   --color-border: var(--df-border);
+  --color-border-strong: var(--df-border-strong);
   --color-control-border: var(--df-control-border);
   --color-foreground: var(--df-foreground);
   --color-muted: var(--df-muted);
@@ -91,8 +98,11 @@
   --color-warning-foreground: var(--df-warning-foreground);
   --color-danger: var(--df-danger);
   --color-danger-foreground: var(--df-danger-foreground);
+  --color-info: var(--df-info);
+  --color-info-foreground: var(--df-info-foreground);
   --color-ring: var(--df-ring);
   --shadow-card: var(--df-shadow-card);
+  --shadow-raised: var(--df-shadow-raised);
 }
 
 @layer base {
@@ -104,18 +114,6 @@
     margin: 0;
     min-height: 100vh;
     background-color: var(--df-background);
-    background-image:
-      radial-gradient(
-        60rem 32rem at 100% -10%,
-        color-mix(in srgb, var(--df-primary) 8%, transparent),
-        transparent 60%
-      ),
-      radial-gradient(
-        48rem 28rem at -10% 110%,
-        color-mix(in srgb, var(--df-primary-hover) 6%, transparent),
-        transparent 60%
-      );
-    background-attachment: fixed;
     color: var(--df-foreground);
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;

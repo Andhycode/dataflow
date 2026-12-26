@@ -8,9 +8,9 @@ interface AppNavigationProps {
 
 function navigationLinkClassName({ isActive }: { isActive: boolean }) {
   return cn(
-    'focus-ring group flex items-center gap-3 rounded-lg px-3 py-2.5 text-label font-medium transition-colors',
+    'focus-ring group relative flex items-center gap-3 rounded-lg px-3 py-2.5 text-label font-medium transition-colors',
     isActive
-      ? 'bg-primary/10 text-primary shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--df-primary)_16%,transparent)]'
+      ? "bg-surface-muted text-primary before:absolute before:left-0 before:top-1/2 before:h-5 before:w-0.5 before:-translate-y-1/2 before:rounded-full before:bg-primary before:content-['']"
       : 'text-muted hover:bg-surface-muted hover:text-foreground',
   );
 }
@@ -79,7 +79,7 @@ export function AppNavigation({ onNavigate }: AppNavigationProps) {
   return (
     <nav aria-label="Navigasi utama" className="flex flex-col gap-5">
       <div className="flex flex-col gap-2">
-        <p className="px-3 text-meta font-semibold uppercase tracking-[0.14em] text-muted/80">
+        <p className="px-3 text-meta font-semibold uppercase tracking-[0.14em] text-muted">
           Overview
         </p>
         <ul className="space-y-1">
@@ -100,7 +100,7 @@ export function AppNavigation({ onNavigate }: AppNavigationProps) {
 
       {isAdmin ? (
         <div className="flex flex-col gap-2">
-          <p className="px-3 text-meta font-semibold uppercase tracking-[0.14em] text-muted/80">
+          <p className="px-3 text-meta font-semibold uppercase tracking-[0.14em] text-muted">
             Administrasi
           </p>
           <ul className="space-y-1">
