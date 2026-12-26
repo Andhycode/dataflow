@@ -5,7 +5,9 @@ import { RecordsTable, RecordsTableSkeleton } from '../components/records/Record
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
-import { FormAlert } from '../components/ui/FormAlert';
+import { CardHeader } from '../components/ui/CardHeader';
+import { EmptyState } from '../components/ui/EmptyState';
+import { ErrorState } from '../components/ui/ErrorState';
 import { PageHeader } from '../components/ui/PageHeader';
 import { useRecordsQuery } from '../hooks/useRecords';
 import type {
@@ -206,64 +208,35 @@ export function RecordsPage() {
         aria-busy={isFetching && !isPending}
         className="overflow-hidden"
       >
-        <div className="flex flex-col gap-3 border-b border-border px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-          <div className="min-w-0">
-            <h2 id="records-list-title" className="text-card-title font-semibold text-foreground">
-              Daftar record
-            </h2>
-            <p className="mt-1 text-label text-muted" role="status" aria-live="polite">
-              {summaryText}
-            </p>
-          </div>
-          {data ? (
-            <div className="flex shrink-0 flex-wrap items-center gap-2">
-              <Badge variant="primary">Halaman {pageNumber}</Badge>
-              <Badge variant="neutral">{recordCount} data</Badge>
-            </div>
-          ) : null}
-        </div>
+        <CardHeader
+          className="border-b border-border px-4 py-4 sm:px-5"
+          titleId="records-list-title"
+          title="Daftar record"
+          description={<span role="status" aria-live="polite">{summaryText}</span>}
+          actions={
+            data ? (
+              <>
+                <Badge variant="primary">Halaman {pageNumber}</Badge>
+                <Badge variant="neutral">{recordCount} data</Badge>
+              </>
+            ) : undefined
+          }
+        />
 
         {isPending ? (
           <RecordsTableSkeleton />
         ) : isError ? (
-          <div className="flex flex-col items-center gap-4 px-4 py-10 text-center sm:px-6">
-            <div
-              aria-hidden="true"
-              className="rounded-full border border-danger/25 bg-danger/10 p-3 text-danger"
-            >
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="size-5"
-              >
-                <path d="M12 9v4m0 4h.01M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" />
-              </svg>
-            </div>
-            <div className="w-full max-w-md">
-              <h3 className="text-card-title font-semibold text-foreground">
-                Gagal memuat records
-              </h3>
-              <p className="mt-1 text-label leading-6 text-muted">
-                Periksa koneksi atau coba lagi beberapa saat.
-              </p>
-              <div className="mt-4 text-left">
-                <FormAlert tone="danger">{getApiErrorMessage(error)}</FormAlert>
-              </div>
-            </div>
-            <Button variant="outline" onClick={() => void refetch()} disabled={isFetching}>
-              {isFetching ? 'Mencoba lagi...' : 'Coba lagi'}
-            </Button>
-          </div>
+          <ErrorState
+            title="Gagal memuat records"
+            description="Periksa koneksi atau coba lagi beberapa saat."
+            errorMessage={getApiErrorMessage(error)}
+            retryLabel="Coba lagi"
+            isRetrying={isFetching}
+            onRetry={() => void refetch()}
+          />
         ) : data && data.data.length === 0 ? (
-          <div className="flex flex-col items-center gap-4 px-4 py-12 text-center sm:px-6">
-            <div
-              aria-hidden="true"
-              className="rounded-full border border-border bg-surface-muted p-3 text-muted"
-            >
+          <EmptyState
+            icon={
               <svg
                 viewBox="0 0 24 24"
                 fill="none"
@@ -276,23 +249,23 @@ export function RecordsPage() {
                 <circle cx="11" cy="11" r="7" />
                 <path d="m20 20-3.5-3.5" />
               </svg>
-            </div>
-            <div>
-              <h3 className="text-card-title font-semibold text-foreground">
-                {hasAppliedFilters ? 'Tidak ada record yang cocok' : 'Belum ada data records'}
-              </h3>
-              <p className="mx-auto mt-1 max-w-md text-label leading-6 text-muted">
-                {hasAppliedFilters
-                  ? 'Coba ubah kata kunci, kategori, atau status filter.'
-                  : 'Server belum mengembalikan data untuk halaman ini.'}
-              </p>
-            </div>
-            {hasAppliedFilters ? (
-              <Button variant="outline" size="sm" onClick={handleResetFilters}>
-                Reset filter
-              </Button>
-            ) : null}
-          </div>
+            }
+            title={
+              hasAppliedFilters ? 'Tidak ada record yang cocok' : 'Belum ada data records'
+            }
+            description={
+              hasAppliedFilters
+                ? 'Coba ubah kata kunci, kategori, atau status filter.'
+                : 'Server belum mengembalikan data untuk halaman ini.'
+            }
+            action={
+              hasAppliedFilters ? (
+                <Button variant="outline" size="sm" onClick={handleResetFilters}>
+                  Reset filter
+                </Button>
+              ) : undefined
+            }
+          />
         ) : data ? (
           <RecordsTable records={data.data} />
         ) : null}

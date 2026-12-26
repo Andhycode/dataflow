@@ -1,7 +1,7 @@
 import type { HTMLAttributes } from 'react';
 import { cn } from '../../utils/cn';
 
-export type BadgeVariant = 'neutral' | 'primary' | 'success' | 'warning' | 'danger';
+export type BadgeVariant = 'neutral' | 'primary' | 'success' | 'warning' | 'danger' | 'info';
 
 const variantClasses: Record<BadgeVariant, string> = {
   neutral: 'border-border bg-surface-muted/80 text-muted',
@@ -9,6 +9,7 @@ const variantClasses: Record<BadgeVariant, string> = {
   success: 'border-success/25 bg-success/10 text-success',
   warning: 'border-warning/25 bg-warning/10 text-warning',
   danger: 'border-danger/25 bg-danger/10 text-danger',
+  info: 'border-info/25 bg-info/10 text-info',
 };
 
 export interface BadgeProps extends HTMLAttributes<HTMLSpanElement> {

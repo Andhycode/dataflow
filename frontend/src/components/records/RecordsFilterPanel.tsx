@@ -12,6 +12,7 @@ import {
 } from '../../utils/records';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
+import { CardHeader } from '../ui/CardHeader';
 import { Input } from '../ui/Input';
 import { Select } from '../ui/Select';
 
@@ -50,21 +51,18 @@ export function RecordsFilterPanel({
 }: RecordsFilterPanelProps) {
   return (
     <Card as="section" aria-labelledby="records-filter-title" className="p-4 sm:p-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h2 id="records-filter-title" className="text-card-title font-semibold text-foreground">
-            Pencarian &amp; filter
-          </h2>
-          <p className="mt-1 text-label text-muted">
-            Pencarian kode atau nama, filter kategori/status, dan urutan langsung ke API records.
-          </p>
-        </div>
-        {hasActiveFilters ? (
-          <Button variant="outline" size="sm" onClick={onResetFilters}>
-            Reset filter
-          </Button>
-        ) : null}
-      </div>
+      <CardHeader
+        titleId="records-filter-title"
+        title="Pencarian & filter"
+        description="Pencarian kode atau nama, filter kategori/status, dan urutan langsung ke API records."
+        actions={
+          hasActiveFilters ? (
+            <Button variant="outline" size="sm" onClick={onResetFilters}>
+              Reset filter
+            </Button>
+          ) : undefined
+        }
+      />
 
       <div className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <div className="min-w-0 space-y-1.5 sm:col-span-2 xl:col-span-4">

@@ -2,8 +2,10 @@ import { useState } from 'react';
 import { UsersPagination } from '../components/users/UsersPagination';
 import { UsersTable, UsersTableSkeleton } from '../components/users/UsersTable';
 import { Badge } from '../components/ui/Badge';
-import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
+import { CardHeader } from '../components/ui/CardHeader';
+import { EmptyState } from '../components/ui/EmptyState';
+import { ErrorState } from '../components/ui/ErrorState';
 import { FormAlert } from '../components/ui/FormAlert';
 import { PageHeader } from '../components/ui/PageHeader';
 import { useAuth } from '../context/authContext';
@@ -151,22 +153,20 @@ export function UsersPage() {
       </div>
 
       <Card as="section" aria-labelledby="users-list-title" className="overflow-hidden">
-        <div className="flex flex-col gap-3 border-b border-border px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-          <div className="min-w-0">
-            <h2 id="users-list-title" className="text-card-title font-semibold text-foreground">
-              Daftar pengguna
-            </h2>
-            <p className="mt-1 text-label text-muted" role="status" aria-live="polite">
-              {summaryText}
-            </p>
-          </div>
-          {data ? (
-            <div className="flex shrink-0 flex-wrap items-center gap-2">
-              <Badge variant="primary">Halaman {pageNumber}</Badge>
-              <Badge variant="neutral">{data.data.length} pengguna</Badge>
-            </div>
-          ) : null}
-        </div>
+        <CardHeader
+          className="border-b border-border px-4 py-4 sm:px-5"
+          titleId="users-list-title"
+          title="Daftar pengguna"
+          description={<span role="status" aria-live="polite">{summaryText}</span>}
+          actions={
+            data ? (
+              <>
+                <Badge variant="primary">Halaman {pageNumber}</Badge>
+                <Badge variant="neutral">{data.data.length} pengguna</Badge>
+              </>
+            ) : undefined
+          }
+        />
 
         {feedback ? (
           <div className="border-b border-border px-4 py-3 sm:px-5">
@@ -177,44 +177,17 @@ export function UsersPage() {
         {isPending ? (
           <UsersTableSkeleton />
         ) : isError ? (
-          <div className="flex flex-col items-center gap-4 px-4 py-10 text-center sm:px-6">
-            <div
-              aria-hidden="true"
-              className="rounded-full border border-danger/25 bg-danger/10 p-3 text-danger"
-            >
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="size-5"
-              >
-                <path d="M12 9v4m0 4h.01M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" />
-              </svg>
-            </div>
-            <div className="w-full max-w-md">
-              <h3 className="text-card-title font-semibold text-foreground">
-                Gagal memuat pengguna
-              </h3>
-              <p className="mt-1 text-label leading-6 text-muted">
-                Periksa koneksi atau coba lagi beberapa saat.
-              </p>
-              <div className="mt-4 text-left">
-                <FormAlert tone="danger">{getApiErrorMessage(error)}</FormAlert>
-              </div>
-            </div>
-            <Button variant="outline" onClick={() => void refetch()} disabled={isFetching}>
-              {isFetching ? 'Mencoba lagi...' : 'Coba lagi'}
-            </Button>
-          </div>
+          <ErrorState
+            title="Gagal memuat pengguna"
+            description="Periksa koneksi atau coba lagi beberapa saat."
+            errorMessage={getApiErrorMessage(error)}
+            retryLabel="Coba lagi"
+            isRetrying={isFetching}
+            onRetry={() => void refetch()}
+          />
         ) : data && data.data.length === 0 ? (
-          <div className="flex flex-col items-center gap-3 px-4 py-12 text-center sm:px-6">
-            <div
-              aria-hidden="true"
-              className="rounded-full border border-border bg-surface-muted p-3 text-muted"
-            >
+          <EmptyState
+            icon={
               <svg
                 viewBox="0 0 24 24"
                 fill="none"
@@ -227,14 +200,10 @@ export function UsersPage() {
                 <circle cx="9" cy="8" r="3.5" />
                 <path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 5.2a3.5 3.5 0 0 1 0 5.6" />
               </svg>
-            </div>
-            <h3 className="text-card-title font-semibold text-foreground">
-              Belum ada pengguna
-            </h3>
-            <p className="max-w-md text-label leading-6 text-muted">
-              Akun yang terdaftar akan muncul di halaman ini.
-            </p>
-          </div>
+            }
+            title="Belum ada pengguna"
+            description="Akun yang terdaftar akan muncul di halaman ini."
+          />
         ) : data ? (
           <UsersTable
             users={data.data}

@@ -5,9 +5,10 @@ import { DashboardSummaryCards } from '../components/dashboard/DashboardSummaryC
 import { StatusDistributionCard } from '../components/dashboard/StatusDistributionCard';
 import { RecordsTable } from '../components/records/RecordsTable';
 import { Badge } from '../components/ui/Badge';
-import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
-import { FormAlert } from '../components/ui/FormAlert';
+import { CardHeader } from '../components/ui/CardHeader';
+import { EmptyState } from '../components/ui/EmptyState';
+import { ErrorState } from '../components/ui/ErrorState';
 import { PageHeader } from '../components/ui/PageHeader';
 import { buttonClassName } from '../components/ui/buttonStyles';
 import { useDashboardQuery } from '../hooks/useDashboard';
@@ -40,37 +41,16 @@ export function DashboardPage() {
       {isPending ? (
         <DashboardSkeleton />
       ) : isError ? (
-        <Card className="flex flex-col items-center gap-4 px-4 py-12 text-center sm:px-6">
-          <div
-            aria-hidden="true"
-            className="rounded-full border border-danger/25 bg-danger/10 p-3 text-danger"
-          >
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="size-5"
-            >
-              <path d="M12 9v4m0 4h.01M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" />
-            </svg>
-          </div>
-          <div className="w-full max-w-md">
-            <h2 className="text-card-title font-semibold text-foreground">
-              Gagal memuat dashboard
-            </h2>
-            <p className="mt-1 text-label leading-6 text-muted">
-              Periksa koneksi atau coba lagi beberapa saat.
-            </p>
-            <div className="mt-4 text-left">
-              <FormAlert tone="danger">{getApiErrorMessage(error)}</FormAlert>
-            </div>
-          </div>
-          <Button variant="outline" onClick={() => void refetch()} disabled={isFetching}>
-            {isFetching ? 'Mencoba lagi...' : 'Coba lagi'}
-          </Button>
+        <Card>
+          <ErrorState
+            headingLevel={2}
+            title="Gagal memuat dashboard"
+            description="Periksa koneksi atau coba lagi beberapa saat."
+            errorMessage={getApiErrorMessage(error)}
+            retryLabel="Coba lagi"
+            isRetrying={isFetching}
+            onRetry={() => void refetch()}
+          />
         </Card>
       ) : data ? (
         <>
@@ -82,51 +62,26 @@ export function DashboardPage() {
           </div>
 
           <Card as="section" aria-labelledby="recent-records-title" className="overflow-hidden">
-            <div className="flex flex-col gap-3 border-b border-border px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-              <div className="min-w-0">
-                <h2
-                  id="recent-records-title"
-                  className="text-card-title font-semibold text-foreground"
+            <CardHeader
+              className="border-b border-border px-4 py-4 sm:px-5"
+              titleId="recent-records-title"
+              title="Record terbaru"
+              description="5 record dengan tanggal dibuat terbaru, selalu dibaca langsung dari database."
+              actions={
+                <Link
+                  to="/records"
+                  className={buttonClassName({ variant: 'outline', size: 'sm' })}
                 >
-                  Record terbaru
-                </h2>
-                <p className="mt-1 text-label text-muted">
-                  5 record dengan tanggal dibuat terbaru, selalu dibaca langsung dari database.
-                </p>
-              </div>
-              <Link
-                to="/records"
-                className={buttonClassName({ variant: 'outline', size: 'sm' })}
-              >
-                Lihat semua records
-              </Link>
-            </div>
+                  Lihat semua records
+                </Link>
+              }
+            />
 
             {data.recent_records.length === 0 ? (
-              <div className="flex flex-col items-center gap-3 px-4 py-12 text-center sm:px-6">
-                <div
-                  aria-hidden="true"
-                  className="rounded-full border border-border bg-surface-muted p-3 text-muted"
-                >
-                  <svg
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    className="size-5"
-                  >
-                    <path d="M4 6h16M4 12h16M4 18h10" />
-                  </svg>
-                </div>
-                <h3 className="text-card-title font-semibold text-foreground">
-                  Belum ada record
-                </h3>
-                <p className="max-w-md text-label leading-6 text-muted">
-                  Record yang tersimpan di database akan tampil di sini.
-                </p>
-              </div>
+              <EmptyState
+                title="Belum ada record"
+                description="Record yang tersimpan di database akan tampil di sini."
+              />
             ) : (
               <RecordsTable records={data.recent_records} />
             )}

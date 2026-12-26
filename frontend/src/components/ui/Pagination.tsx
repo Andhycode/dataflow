@@ -26,8 +26,14 @@ export function Pagination({
   return (
     <footer className="flex flex-col gap-3 border-t border-border px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
       <div className="flex flex-wrap items-center gap-2 text-label text-muted">
-        <span>
-          Halaman <span className="font-semibold text-foreground">{pageNumber}</span>
+        <span className="inline-flex items-center gap-1.5">
+          Halaman
+          <span
+            aria-current="page"
+            className="inline-flex h-6 min-w-6 items-center justify-center rounded-md border border-border bg-surface-muted px-1.5 text-meta font-semibold tabular-nums text-foreground"
+          >
+            {pageNumber}
+          </span>
         </span>
         <span className="text-meta">· {itemLabel}</span>
         {isLoadingPage ? (

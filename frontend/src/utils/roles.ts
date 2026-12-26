@@ -8,9 +8,9 @@ const ROLE_LABELS: Record<UserRole, string> = {
   viewer: 'Viewer',
 };
 
-const ROLE_BADGE_VARIANTS: Record<UserRole, 'primary' | 'success' | 'neutral'> = {
-  admin: 'primary',
-  operator: 'success',
+const ROLE_BADGE_VARIANTS: Record<UserRole, 'neutral'> = {
+  admin: 'neutral',
+  operator: 'neutral',
   viewer: 'neutral',
 };
 
@@ -18,6 +18,6 @@ export function getRoleLabel(role: UserRole): string {
   return ROLE_LABELS[role];
 }
 
-export function getRoleBadgeVariant(role: UserRole): 'primary' | 'success' | 'neutral' {
+export function getRoleBadgeVariant(role: UserRole): 'neutral' {
   return ROLE_BADGE_VARIANTS[role];
 }

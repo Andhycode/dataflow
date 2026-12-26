@@ -1,5 +1,6 @@
 import { useId, type SelectHTMLAttributes } from 'react';
 import { cn } from '../../utils/cn';
+import { formControlClassName } from './fieldStyles';
 
 export interface SelectProps extends SelectHTMLAttributes<HTMLSelectElement> {
   label: string;
@@ -38,8 +39,8 @@ export function Select({
           aria-invalid={error ? true : undefined}
           aria-describedby={describedBy}
           className={cn(
-            'focus-ring h-10 w-full appearance-none rounded-lg border border-control-border bg-background/60 py-0 pl-3 pr-9 text-body text-foreground transition-colors hover:border-control-border disabled:cursor-not-allowed disabled:bg-surface-muted disabled:opacity-70',
-            error && 'border-danger',
+            formControlClassName,
+            'appearance-none py-0 pl-3 pr-9 enabled:cursor-pointer',
             className,
           )}
           {...props}

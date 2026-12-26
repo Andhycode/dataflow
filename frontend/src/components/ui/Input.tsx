@@ -1,5 +1,6 @@
 import { useId, type InputHTMLAttributes } from 'react';
 import { cn } from '../../utils/cn';
+import { formControlClassName } from './fieldStyles';
 
 export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   label: string;
@@ -23,11 +24,7 @@ export function Input({ label, hint, error, id, className, ...props }: InputProp
         id={inputId}
         aria-invalid={error ? true : undefined}
         aria-describedby={describedBy}
-        className={cn(
-          'focus-ring h-10 w-full rounded-lg border border-control-border bg-background/60 px-3 text-body text-foreground transition-colors placeholder:text-muted/80 hover:border-control-border disabled:cursor-not-allowed disabled:bg-surface-muted disabled:opacity-70',
-          error && 'border-danger',
-          className,
-        )}
+        className={cn(formControlClassName, 'px-3', className)}
         {...props}
       />
       {hintId ? (

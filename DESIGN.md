@@ -8,6 +8,8 @@
 Dokumen ini adalah **single source of truth** untuk redesign UI DataFlow. Implementasi berikutnya harus mengikuti token, prinsip, dan aturan penggunaan di dokumen ini tanpa mengubah API, backend, database, RBAC, atau business logic.
 
 > **Status Phase 2:** token Quiet Precision pada bagian 2.1 dan elevation bagian 5 sudah diterapkan di `frontend/src/styles/index.css` serta `theme-color` di `frontend/index.html`. Application Shell sudah memakai token ini; redesign halaman Dashboard, Records, Users, dan Foundation belum dilakukan.
+>
+> **Status Phase 3:** komponen UI reusable di `frontend/src/components/ui/` sudah diselaraskan dengan Quiet Precision: `CardHeader`, varian `Badge` semantik termasuk `info`, role badge netral, gaya kontrol bersama untuk `Input`/`Select`, `Pagination` yang lebih jelas, state bersama (`EmptyState`, `ErrorState`, `Skeleton`), dan `TableShell` untuk wrapper tabel. Integrasi state hanya mengganti markup duplikat tanpa mengubah logika atau struktur halaman; redesign halaman Dashboard, Records, Users, dan Foundation tetap belum dilakukan.
 
 ---
 
@@ -299,3 +301,5 @@ Token Quiet Precision sudah aktif di `frontend/src/styles/index.css` pada Phase 
 6. `theme-color` di `frontend/index.html` sudah `#09090b`.
 7. `docs/architecture.md` sudah disinkronkan untuk palet dan token.
 8. `FoundationPage` belum diaudit ulang pada Phase 2; halaman tersebut tetap memakai token global, sedangkan redesign halaman dilakukan pada phase berikutnya.
+
+Phase 3 menambahkan komponen bersama `CardHeader`, `EmptyState`, `ErrorState`, `Skeleton`, dan `TableShell` di `frontend/src/components/ui/`, serta `fieldStyles.ts` untuk kelas dasar `Input`/`Select`. `Badge` memiliki varian `info`, role pengguna selalu memakai badge netral, `Pagination` memakai penanda halaman aktif yang eksplisit, dan halaman data memakai komponen state bersama tanpa perubahan API, routing, RBAC, atau business logic.

@@ -179,19 +179,31 @@ mencegah horizontal overflow.
 - `components/ui/Button.tsx` + `buttonStyles.ts`: variant `primary`,
   `secondary`, `outline`, `ghost`, `danger`; ukuran `sm` (32px), `md` (40px),
   `lg` (44px); `buttonClassName` dipakai ulang untuk tautan bergaya tombol.
-- `components/ui/Input.tsx`: label eksplisit, hint dan error yang keduanya
-  dihubungkan lewat `aria-describedby`, `aria-invalid` saat error, serta
-  placeholder dan border kontrol dengan kontras terjaga.
-- `components/ui/Card.tsx`: container `div` dengan surface, border, radius,
-  dan shadow card; dapat dirender sebagai `section` secara eksplisit lewat
-  prop `as="section"` (dipakai untuk kartu bertopik dengan `aria-labelledby`).
+- `components/ui/Input.tsx` dan `Select.tsx`: berbagi kelas kontrol dari
+  `fieldStyles.ts` (border `control-border`, background `background`, radius
+  `lg`, focus ring, state disabled, dan error lewat `aria-invalid`); label
+  eksplisit, hint/error terhubung lewat `aria-describedby`, `hideLabel` pada
+  Select tetap menyediakan label screen reader.
+- `components/ui/Card.tsx` dan `CardHeader.tsx`: container `div` dengan
+  surface, border, radius, dan shadow card; dapat dirender sebagai `section`
+  lewat prop `as="section"`; `CardHeader` menyeragamkan judul, deskripsi, dan
+  slot aksi card.
 - `components/ui/Badge.tsx`: variant `neutral`, `primary`, `success`,
-  `warning`, `danger`, opsi dot status.
+  `warning`, `danger`, `info`, opsi dot status; role pengguna selalu memakai
+  badge netral.
 - `components/ui/PageHeader.tsx`: eyebrow, judul halaman, deskripsi, dan slot
   aksi.
 - `components/ui/Pagination.tsx`: footer pagination bersama untuk Records dan
-  Users (info halaman, tombol Sebelumnya/Berikutnya, `nav` berlabel, status
-  memuat halaman).
+  Users (nomor halaman aktif dengan `aria-current="page"`, tombol
+  Sebelumnya/Berikutnya, `nav` berlabel, status memuat halaman).
+- `components/ui/EmptyState.tsx`, `ErrorState.tsx`, dan `Skeleton.tsx`: state
+  bersama untuk empty/no-results, error + retry, dan placeholder loading;
+  `ErrorState` memakai `FormAlert` dan `Skeleton` menghormati reduced motion
+  global.
+- `components/ui/TableShell.tsx`: wrapper tabel semantik dengan region
+  focusable, label aksesibel, `overflow-x-auto`, dan `min-w-[46rem]` yang
+  dipakai tabel Records/Users; kartu mobile tetap menjadi fallback di bawah
+  breakpoint `md`.
 - `components/HealthStatusCard.tsx`: memakai Card (`as="section"`)/Badge/Button
   dan token; membedakan error jaringan ("Backend tidak terhubung") dari
   respons HTTP 503 backend hidup dengan database unavailable ("Degraded"),

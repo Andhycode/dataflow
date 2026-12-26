@@ -6,6 +6,8 @@ import { getRoleBadgeVariant, getRoleLabel, USER_ROLES } from '../../utils/roles
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { Select } from '../ui/Select';
+import { Skeleton } from '../ui/Skeleton';
+import { TableShell } from '../ui/TableShell';
 
 const headerCellClass =
   'whitespace-nowrap border-b border-border px-3 py-3 text-meta font-semibold uppercase tracking-[0.08em] text-muted sm:px-4';
@@ -158,58 +160,51 @@ export function UsersTable({
 }: UsersTableProps) {
   return (
     <>
-      <div
-        role="region"
-        aria-label="Tabel pengguna"
-        tabIndex={0}
-        className="focus-ring hidden overflow-x-auto md:block"
-      >
-        <table className="w-full min-w-[46rem] border-collapse text-left">
-          <caption className="sr-only">Daftar pengguna DataFlow</caption>
-          <UsersTableHead />
-          <tbody>
-            {users.map((user) => {
-              const selectedRole = selectedRoles[user.id] ?? user.role;
-              const isSavingThisRow = pending && pendingUserId === user.id;
+      <TableShell label="Tabel pengguna" className="hidden md:block">
+        <caption className="sr-only">Daftar pengguna DataFlow</caption>
+        <UsersTableHead />
+        <tbody>
+          {users.map((user) => {
+            const selectedRole = selectedRoles[user.id] ?? user.role;
+            const isSavingThisRow = pending && pendingUserId === user.id;
 
-              return (
-                <tr
-                  key={user.id}
-                  className="border-b border-border/80 transition-colors last:border-0 hover:bg-surface-muted/35"
-                >
-                  <td className={cellClass}>
-                    <div className="flex min-w-0 flex-wrap items-center gap-2">
-                      <span className="break-all text-label font-medium text-foreground">
-                        {user.email}
-                      </span>
-                      {user.id === currentUserId ? <Badge variant="neutral">Anda</Badge> : null}
-                    </div>
-                  </td>
-                  <td className={cn(cellClass, 'whitespace-nowrap')}>
-                    <Badge variant={getRoleBadgeVariant(user.role)}>
-                      {getRoleLabel(user.role)}
-                    </Badge>
-                  </td>
-                  <td className={cn(cellClass, 'whitespace-nowrap')}>
-                    <RegisteredAt value={user.created_at} />
-                  </td>
-                  <td className={cellClass}>
-                    <RoleEditor
-                      user={user}
-                      selectedRole={selectedRole}
-                      pending={pending}
-                      isSavingThisRow={isSavingThisRow}
-                      onRoleChange={onRoleChange}
-                      onSaveRole={onSaveRole}
-                      className="min-w-56"
-                    />
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+            return (
+              <tr
+                key={user.id}
+                className="border-b border-border/80 transition-colors last:border-0 hover:bg-surface-muted/35"
+              >
+                <td className={cellClass}>
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <span className="break-all text-label font-medium text-foreground">
+                      {user.email}
+                    </span>
+                    {user.id === currentUserId ? <Badge variant="neutral">Anda</Badge> : null}
+                  </div>
+                </td>
+                <td className={cn(cellClass, 'whitespace-nowrap')}>
+                  <Badge variant={getRoleBadgeVariant(user.role)}>
+                    {getRoleLabel(user.role)}
+                  </Badge>
+                </td>
+                <td className={cn(cellClass, 'whitespace-nowrap')}>
+                  <RegisteredAt value={user.created_at} />
+                </td>
+                <td className={cellClass}>
+                  <RoleEditor
+                    user={user}
+                    selectedRole={selectedRole}
+                    pending={pending}
+                    isSavingThisRow={isSavingThisRow}
+                    onRoleChange={onRoleChange}
+                    onSaveRole={onSaveRole}
+                    className="min-w-56"
+                  />
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </TableShell>
 
       <ul aria-label="Daftar pengguna" className="divide-y divide-border/80 md:hidden">
         {users.map((user) => {
@@ -244,14 +239,14 @@ export function UsersTableSkeleton() {
           <div key={rowIndex} className="rounded-lg border border-border p-4">
             <div className="flex items-start justify-between gap-3">
               <div className="flex-1 space-y-2">
-                <span className="block h-4 w-40 animate-pulse rounded bg-surface-muted" />
-                <span className="block h-3 w-32 animate-pulse rounded bg-surface-muted" />
+                <Skeleton className="h-4 w-40" />
+                <Skeleton className="h-3 w-32" />
               </div>
-              <span className="block h-5 w-16 animate-pulse rounded-full bg-surface-muted" />
+              <Skeleton shape="full" className="h-5 w-16" />
             </div>
             <div className="mt-4 flex items-center gap-2">
-              <span className="block h-10 flex-1 animate-pulse rounded-lg bg-surface-muted" />
-              <span className="block h-8 w-20 animate-pulse rounded-lg bg-surface-muted" />
+              <Skeleton shape="lg" className="h-10 flex-1" />
+              <Skeleton shape="lg" className="h-8 w-20" />
             </div>
           </div>
         ))}
@@ -265,9 +260,7 @@ export function UsersTableSkeleton() {
               <tr key={rowIndex} className="border-b border-border/80 last:border-0">
                 {skeletonWidths.map((width, cellIndex) => (
                   <td key={cellIndex} className={cn(cellClass, 'py-4')}>
-                    <span
-                      className={cn('block h-4 animate-pulse rounded bg-surface-muted', width)}
-                    />
+                    <Skeleton className={cn('h-4', width)} />
                   </td>
                 ))}
               </tr>
