@@ -68,20 +68,29 @@ export function LoginPage() {
 
   return (
     <Card className="p-6 sm:p-8">
-      <div>
-        <p className="text-meta font-semibold uppercase tracking-[0.16em] text-primary">Masuk</p>
-        <h1 className="mt-2 text-section-title font-semibold tracking-tight text-foreground lg:text-section-title-lg">
+      <div className="space-y-1">
+        <p className="text-meta font-semibold uppercase tracking-[0.16em] text-primary">
+          Masuk
+        </p>
+        <h1 className="text-section-title font-semibold tracking-tight text-foreground">
           Selamat datang kembali
         </h1>
-        <p className="mt-2 text-label leading-6 text-muted">
+        <p className="text-label leading-6 text-muted">
           Masuk untuk mengakses area kerja DataFlow.
         </p>
       </div>
 
-      <form noValidate aria-busy={isSubmitting} onSubmit={handleSubmit} className="mt-6 space-y-5">
+      <form
+        noValidate
+        aria-busy={isSubmitting}
+        onSubmit={handleSubmit}
+        className="mt-6 space-y-5"
+      >
         {registeredNotice || formError ? (
           <div className="space-y-3">
-            {registeredNotice ? <FormAlert tone="success">{registeredNotice}</FormAlert> : null}
+            {registeredNotice ? (
+              <FormAlert tone="success">{registeredNotice}</FormAlert>
+            ) : null}
             {formError ? <FormAlert>{formError}</FormAlert> : null}
           </div>
         ) : null}
@@ -125,6 +134,7 @@ export function LoginPage() {
               }
             }}
             error={errors.password}
+            passwordToggle
             required
           />
         </div>
@@ -136,7 +146,10 @@ export function LoginPage() {
 
       <p className="mt-6 text-center text-label text-muted">
         Belum punya akun?{' '}
-        <Link to="/register" className="focus-ring rounded-sm font-medium text-primary hover:underline">
+        <Link
+          to="/register"
+          className="focus-ring rounded-sm font-medium text-primary hover:underline"
+        >
           Daftar
         </Link>
       </p>

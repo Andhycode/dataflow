@@ -70,17 +70,24 @@ export function RegisterPage() {
 
   return (
     <Card className="p-6 sm:p-8">
-      <div>
-        <p className="text-meta font-semibold uppercase tracking-[0.16em] text-primary">Daftar</p>
-        <h1 className="mt-2 text-section-title font-semibold tracking-tight text-foreground lg:text-section-title-lg">
+      <div className="space-y-1">
+        <p className="text-meta font-semibold uppercase tracking-[0.16em] text-primary">
+          Daftar
+        </p>
+        <h1 className="text-section-title font-semibold tracking-tight text-foreground">
           Buat akun baru
         </h1>
-        <p className="mt-2 text-label leading-6 text-muted">
+        <p className="text-label leading-6 text-muted">
           Daftarkan email untuk mulai menggunakan DataFlow.
         </p>
       </div>
 
-      <form noValidate aria-busy={isSubmitting} onSubmit={handleSubmit} className="mt-6 space-y-5">
+      <form
+        noValidate
+        aria-busy={isSubmitting}
+        onSubmit={handleSubmit}
+        className="mt-6 space-y-5"
+      >
         {formError ? <FormAlert>{formError}</FormAlert> : null}
 
         <div className="space-y-4">
@@ -123,6 +130,7 @@ export function RegisterPage() {
               }
             }}
             error={errors.password}
+            passwordToggle
             required
           />
           <Input
@@ -142,6 +150,7 @@ export function RegisterPage() {
               }
             }}
             error={errors.confirmPassword}
+            passwordToggle
             required
           />
         </div>
@@ -153,7 +162,10 @@ export function RegisterPage() {
 
       <p className="mt-6 text-center text-label text-muted">
         Sudah punya akun?{' '}
-        <Link to="/login" className="focus-ring rounded-sm font-medium text-primary hover:underline">
+        <Link
+          to="/login"
+          className="focus-ring rounded-sm font-medium text-primary hover:underline"
+        >
           Masuk
         </Link>
       </p>
