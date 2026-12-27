@@ -10,8 +10,8 @@ import { Skeleton } from '../ui/Skeleton';
 import { TableShell } from '../ui/TableShell';
 
 const headerCellClass =
-  'whitespace-nowrap border-b border-border px-3 py-3 text-meta font-semibold uppercase tracking-[0.08em] text-muted sm:px-4';
-const cellClass = 'px-3 py-3.5 sm:px-4';
+  'whitespace-nowrap border-b border-border px-2 py-2.5 text-meta font-semibold uppercase tracking-[0.08em] text-muted xl:px-3.5 xl:py-3';
+const cellClass = 'px-2 py-3 align-middle xl:px-3.5';
 
 export interface UsersTableProps {
   users: AuthUser[];
@@ -25,7 +25,7 @@ export interface UsersTableProps {
 
 function UsersTableHead() {
   return (
-    <thead className="bg-surface-muted/60">
+    <thead className="bg-surface-muted/50">
       <tr>
         <th scope="col" className={cn(headerCellClass, 'text-left')}>
           Email
@@ -123,7 +123,7 @@ function UserMobileCard({
   onSaveRole: (user: AuthUser) => void;
 }) {
   return (
-    <li className="p-4">
+    <li className="p-4 transition-colors hover:bg-surface-muted/20">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="break-all text-label font-medium text-foreground">{user.email}</p>
@@ -160,7 +160,7 @@ export function UsersTable({
 }: UsersTableProps) {
   return (
     <>
-      <TableShell label="Tabel pengguna" className="hidden md:block">
+      <TableShell label="Tabel pengguna" minWidthClassName="min-w-[40rem]" className="hidden md:block">
         <caption className="sr-only">Daftar pengguna DataFlow</caption>
         <UsersTableHead />
         <tbody>
@@ -171,7 +171,7 @@ export function UsersTable({
             return (
               <tr
                 key={user.id}
-                className="border-b border-border/80 transition-colors last:border-0 hover:bg-surface-muted/35"
+                className="border-b border-border/70 transition-colors last:border-0 hover:bg-surface-muted/40"
               >
                 <td className={cellClass}>
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -251,13 +251,13 @@ export function UsersTableSkeleton() {
           </div>
         ))}
       </div>
-      <div className="hidden overflow-x-auto md:block" aria-hidden="true">
-        <table className="w-full min-w-[46rem] border-collapse text-left">
-          <caption className="sr-only">Memuat daftar pengguna</caption>
-          <UsersTableHead />
-          <tbody>
-            {Array.from({ length: 4 }, (_, rowIndex) => (
-              <tr key={rowIndex} className="border-b border-border/80 last:border-0">
+        <div className="hidden overflow-x-auto md:block" aria-hidden="true">
+          <table className="w-full min-w-[40rem] border-collapse text-left">
+            <caption className="sr-only">Memuat daftar pengguna</caption>
+            <UsersTableHead />
+            <tbody>
+              {Array.from({ length: 4 }, (_, rowIndex) => (
+                <tr key={rowIndex} className="border-b border-border/70 last:border-0">
                 {skeletonWidths.map((width, cellIndex) => (
                   <td key={cellIndex} className={cn(cellClass, 'py-4')}>
                     <Skeleton className={cn('h-4', width)} />

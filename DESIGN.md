@@ -14,6 +14,8 @@ Dokumen ini adalah **single source of truth** untuk redesign UI DataFlow. Implem
 > **Status Phase 4.1:** redesign visual Dashboard selesai dengan Quiet Precision: PageHeader ringkas tanpa eyebrow/metadata cache, kartu ringkasan dengan angka `tabular-nums`, distribusi status/kategori tanpa gradient atau glow, grid distribusi seimbang, recent records memakai `CardHeader`/`TableShell`, serta state `Skeleton`/`ErrorState`/`EmptyState` bersama. Alur data, API, cache, routing, dan halaman Records/Users/Foundation/Login/Register tidak berubah.
 >
 > **Status Phase 4.2:** redesign visual Records selesai dengan Quiet Precision: PageHeader ringkas, panel filter yang lebih terstruktur, tabel desktop dengan `TableShell` minimum width lebih ringkas (`40rem`) serta kartu mobile di bawah `md`, dan pagination khusus Records (`Pertama`, `Sebelumnya`, input nomor halaman, `Berikutnya`, `Terakhir`) dengan stack cursor halaman yang pernah dikunjungi. API cursor hanya mendukung maju/mundur; total halaman baru diketahui setelah halaman terakhir tercapai sehingga `Terakhir`, lompatan ke halaman yang belum dikunjungi, dan total awal tidak dipalsukan. Filter, search, sort, query key, cache, routing, RBAC, dan halaman lain tidak berubah.
+>
+> **Status Phase 4.3:** redesign visual Users Management selesai dengan Quiet Precision: PageHeader ringkas tanpa eyebrow, tabel desktop dengan `TableShell` minimum width `40rem` (turun dari `46rem`), header/kell padding lebih rapat (`px-2 py-2.5` / `xl:px-3.5 xl:py-3`), card mobile di bawah `md` dengan hover state, role badge netral/outline tanpa emerald, serta Card dan PageHeader konsisten dengan Dashboard dan Records. Mekanisme perubahan role, konfirmasi, validasi, loading, error, dan feedback tidak berubah.
 
 ---
 

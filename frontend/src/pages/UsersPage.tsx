@@ -118,7 +118,6 @@ export function UsersPage() {
   return (
     <div className="space-y-6 sm:space-y-8">
       <PageHeader
-        eyebrow="Administrasi"
         title="Manajemen Pengguna"
         description="Kelola peran akun antara Admin, Operator, dan Viewer. Perubahan peran berlaku langsung pada request berikutnya."
         actions={<Badge variant="primary">Khusus admin</Badge>}
@@ -152,7 +151,7 @@ export function UsersPage() {
         </div>
       </div>
 
-      <Card as="section" aria-labelledby="users-list-title" className="overflow-hidden">
+      <Card as="section" aria-labelledby="users-list-title" className="min-w-0 overflow-hidden">
         <CardHeader
           className="border-b border-border px-4 py-4 sm:px-5"
           titleId="users-list-title"
