@@ -59,19 +59,22 @@ const typeScale = [
 ];
 
 const colorSwatches = [
-  { name: 'Background', token: '--df-background', swatch: 'bg-background' },
-  { name: 'Surface', token: '--df-surface', swatch: 'bg-surface' },
-  { name: 'Surface muted', token: '--df-surface-muted', swatch: 'bg-surface-muted' },
-  { name: 'Border', token: '--df-border', swatch: 'bg-border' },
-  { name: 'Control border', token: '--df-control-border', swatch: 'bg-control-border' },
-  { name: 'Foreground', token: '--df-foreground', swatch: 'bg-foreground' },
-  { name: 'Muted', token: '--df-muted', swatch: 'bg-muted' },
-  { name: 'Primary', token: '--df-primary', swatch: 'bg-primary' },
-  { name: 'Secondary', token: '--df-secondary', swatch: 'bg-secondary' },
-  { name: 'Success', token: '--df-success', swatch: 'bg-success' },
-  { name: 'Warning', token: '--df-warning', swatch: 'bg-warning' },
-  { name: 'Danger', token: '--df-danger', swatch: 'bg-danger' },
-  { name: 'Focus ring', token: '--df-ring', swatch: 'bg-ring' },
+  { name: 'Background', token: '--df-background', swatch: 'bg-background', hex: '#09090b' },
+  { name: 'Surface', token: '--df-surface', swatch: 'bg-surface', hex: '#111113' },
+  { name: 'Surface muted', token: '--df-surface-muted', swatch: 'bg-surface-muted', hex: '#18181b' },
+  { name: 'Surface raised', token: '--df-surface-raised', swatch: 'bg-surface-raised', hex: '#222226' },
+  { name: 'Border', token: '--df-border', swatch: 'bg-border', hex: '#27272a' },
+  { name: 'Border strong', token: '--df-border-strong', swatch: 'bg-border-strong', hex: '#3f3f46' },
+  { name: 'Control border', token: '--df-control-border', swatch: 'bg-control-border', hex: '#71717a' },
+  { name: 'Foreground', token: '--df-foreground', swatch: 'bg-foreground', hex: '#fafafa' },
+  { name: 'Muted', token: '--df-muted', swatch: 'bg-muted', hex: '#a1a1aa' },
+  { name: 'Primary', token: '--df-primary', swatch: 'bg-primary', hex: '#34d399' },
+  { name: 'Secondary', token: '--df-secondary', swatch: 'bg-secondary', hex: '#27272a' },
+  { name: 'Success', token: '--df-success', swatch: 'bg-success', hex: '#34d399' },
+  { name: 'Warning', token: '--df-warning', swatch: 'bg-warning', hex: '#fbbf24' },
+  { name: 'Danger', token: '--df-danger', swatch: 'bg-danger', hex: '#fb7185' },
+  { name: 'Info', token: '--df-info', swatch: 'bg-info', hex: '#60a5fa' },
+  { name: 'Focus ring', token: '--df-ring', swatch: 'bg-ring', hex: '#34d399' },
 ];
 
 const buttonVariants: Array<{ variant: ButtonVariant; label: string }> = [
@@ -170,11 +173,11 @@ export function FoundationPage() {
             {colorSwatches.map((color) => (
               <li key={color.token} className="min-w-0 rounded-lg border border-border p-3">
                 <span
-                  className={`block h-12 rounded-md border border-border ${color.swatch}`}
+                  className={`block h-10 rounded-md border border-border ${color.swatch}`}
                   aria-hidden="true"
                 />
                 <p className="mt-2 text-label font-medium text-foreground">{color.name}</p>
-                <code className="block truncate text-meta text-muted">{color.token}</code>
+                <code className="block truncate text-meta text-muted">{color.hex}</code>
               </li>
             ))}
           </ul>
@@ -192,6 +195,51 @@ export function FoundationPage() {
             </div>
           </div>
         </Card>
+      </Section>
+
+      <Section
+        id="spacing-radius"
+        title="Spacing & Radius"
+        description="Skala spacing berbasis 4px dan radius yang konsisten untuk kontrol dan container."
+      >
+        <div className="grid gap-6 lg:grid-cols-2">
+          <Card className="space-y-4 p-5 sm:p-6">
+            <h3 className="text-card-title font-semibold text-foreground">Radius</h3>
+            <div className="flex flex-wrap items-end gap-4">
+              {[
+                { label: 'md · 8px', className: 'rounded-md' },
+                { label: 'lg · 12px', className: 'rounded-lg' },
+                { label: 'xl · 16px', className: 'rounded-xl' },
+              ].map((item) => (
+                <div key={item.label} className="flex flex-col items-center gap-2">
+                  <span
+                    className={`size-12 border border-control-border bg-surface-muted ${item.className}`}
+                    aria-hidden="true"
+                  />
+                  <span className="text-meta text-muted">{item.label}</span>
+                </div>
+              ))}
+            </div>
+          </Card>
+
+          <Card className="space-y-4 p-5 sm:p-6">
+            <h3 className="text-card-title font-semibold text-foreground">Spacing</h3>
+            <div className="space-y-2">
+              {[
+                { label: '4px (1)', height: 'h-1' },
+                { label: '8px (2)', height: 'h-2' },
+                { label: '12px (3)', height: 'h-3' },
+                { label: '16px (4)', height: 'h-4' },
+                { label: '24px (6)', height: 'h-6' },
+              ].map((item) => (
+                <div key={item.label} className="flex items-center gap-3">
+                  <span className={`w-2 shrink-0 bg-primary ${item.height}`} aria-hidden="true" />
+                  <span className="text-meta text-muted">{item.label}</span>
+                </div>
+              ))}
+            </div>
+          </Card>
+        </div>
       </Section>
 
       <Section
