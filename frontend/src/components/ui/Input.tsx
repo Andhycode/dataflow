@@ -54,7 +54,6 @@ export function Input({
             onClick={() => setShowPassword((prev) => !prev)}
             aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}
             className="focus-ring absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-muted transition-colors hover:text-foreground"
-            tabIndex={-1}
           >
             <svg
               viewBox="0 0 24 24"

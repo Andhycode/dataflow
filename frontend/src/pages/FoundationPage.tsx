@@ -178,6 +178,7 @@ export function FoundationPage() {
                 />
                 <p className="mt-2 text-label font-medium text-foreground">{color.name}</p>
                 <code className="block truncate text-meta text-muted">{color.hex}</code>
+                <code className="block truncate text-meta text-muted">{color.token}</code>
               </li>
             ))}
           </ul>
