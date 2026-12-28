@@ -18,6 +18,10 @@ type fakeRecordsService struct {
 	listFn      func(ctx context.Context, params records.ListParams) (records.ListResult, error)
 	countFn     func(ctx context.Context, params records.CountParams) (int64, error)
 	dashboardFn func(ctx context.Context) (records.DashboardResult, error)
+	createFn    func(ctx context.Context, params records.CreateParams) (records.Record, error)
+	getFn       func(ctx context.Context, id int64) (records.Record, error)
+	updateFn    func(ctx context.Context, id int64, params records.UpdateParams) (records.Record, error)
+	deleteFn    func(ctx context.Context, id int64) error
 }
 
 func (f *fakeRecordsService) List(ctx context.Context, params records.ListParams) (records.ListResult, error) {
@@ -39,6 +43,34 @@ func (f *fakeRecordsService) Dashboard(ctx context.Context) (records.DashboardRe
 		return f.dashboardFn(ctx)
 	}
 	return records.DashboardResult{}, nil
+}
+
+func (f *fakeRecordsService) Create(ctx context.Context, params records.CreateParams) (records.Record, error) {
+	if f.createFn != nil {
+		return f.createFn(ctx, params)
+	}
+	return records.Record{}, nil
+}
+
+func (f *fakeRecordsService) Get(ctx context.Context, id int64) (records.Record, error) {
+	if f.getFn != nil {
+		return f.getFn(ctx, id)
+	}
+	return records.Record{}, nil
+}
+
+func (f *fakeRecordsService) Update(ctx context.Context, id int64, params records.UpdateParams) (records.Record, error) {
+	if f.updateFn != nil {
+		return f.updateFn(ctx, id, params)
+	}
+	return records.Record{}, nil
+}
+
+func (f *fakeRecordsService) Delete(ctx context.Context, id int64) error {
+	if f.deleteFn != nil {
+		return f.deleteFn(ctx, id)
+	}
+	return nil
 }
 
 func TestRecordsHandlerRequiresAuth(t *testing.T) {
@@ -377,13 +409,13 @@ func TestRecordsHandlerInternalErrorDoesNotLeak(t *testing.T) {
 	}
 }
 
-func TestRecordsHandlerRejectsWrongMethodAndAllowsGETOnly(t *testing.T) {
+func TestRecordsHandlerPostRequiresAuth(t *testing.T) {
 	router := NewRouter(fakePinger{}, &fakeAuthService{}, &fakeRecordsService{})
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/records", nil)
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("status = %d, want 404", rec.Code)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401 (POST kini memerlukan autentikasi)", rec.Code)
 	}
 }
 

@@ -3,6 +3,7 @@ package records
 import (
 	"fmt"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -329,9 +330,131 @@ func validationError(message string) error {
 	return &ValidationError{Message: message}
 }
 
+// NewValidationError adalah versi exported dari validationError untuk paket
+// luar (mis. handler HTTP) yang perlu menghasilkan error validasi.
+func NewValidationError(message string) error {
+	return &ValidationError{Message: message}
+}
+
 // CountParams adalah parameter untuk count endpoint.
 type CountParams struct {
 	Category string
 	Status   string
 	Query    string
+}
+
+// CreateParams adalah parameter input untuk membuat record baru.
+type CreateParams struct {
+	Code     string
+	Name     string
+	Category string
+	Status   string
+	Amount   string
+}
+
+// UpdateParams adalah parameter input untuk memperbarui record. Setiap field
+// bersifat opsional; hanya field yang diisi yang akan diperbarui.
+type UpdateParams struct {
+	Code     *string
+	Name     *string
+	Category *string
+	Status   *string
+	Amount   *string
+}
+
+// NotFoundError menandai record yang tidak ditemukan dalam database.
+type NotFoundError struct {
+	ID int64
+}
+
+func (e *NotFoundError) Error() string {
+	return fmt.Sprintf("record dengan id %d tidak ditemukan", e.ID)
+}
+
+var amountPattern = regexp.MustCompile(`^[0-9]+(\.[0-9]{1,2})?$`)
+
+// Validate memeriksa CreateParams sebelum disimpan ke database.
+func (p CreateParams) Validate() error {
+	if strings.TrimSpace(p.Code) == "" {
+		return validationError("code wajib diisi")
+	}
+	if len(p.Code) > 32 {
+		return validationError("code maksimal 32 karakter")
+	}
+	if strings.TrimSpace(p.Name) == "" {
+		return validationError("name wajib diisi")
+	}
+	if len(p.Name) > 160 {
+		return validationError("name maksimal 160 karakter")
+	}
+	if _, ok := validCategories[p.Category]; !ok {
+		return validationError("category tidak valid")
+	}
+	if _, ok := validStatuses[p.Status]; !ok {
+		return validationError("status tidak valid")
+	}
+	if err := validateAmount(p.Amount); err != nil {
+		return err
+	}
+	return nil
+}
+
+// Validate memeriksa UpdateParams. Minimal satu field wajib diisi.
+func (p UpdateParams) Validate() error {
+	hasField := false
+	if p.Code != nil {
+		hasField = true
+		if strings.TrimSpace(*p.Code) == "" {
+			return validationError("code tidak boleh kosong")
+		}
+		if len(*p.Code) > 32 {
+			return validationError("code maksimal 32 karakter")
+		}
+	}
+	if p.Name != nil {
+		hasField = true
+		if strings.TrimSpace(*p.Name) == "" {
+			return validationError("name tidak boleh kosong")
+		}
+		if len(*p.Name) > 160 {
+			return validationError("name maksimal 160 karakter")
+		}
+	}
+	if p.Category != nil {
+		hasField = true
+		if _, ok := validCategories[*p.Category]; !ok {
+			return validationError("category tidak valid")
+		}
+	}
+	if p.Status != nil {
+		hasField = true
+		if _, ok := validStatuses[*p.Status]; !ok {
+			return validationError("status tidak valid")
+		}
+	}
+	if p.Amount != nil {
+		hasField = true
+		if err := validateAmount(*p.Amount); err != nil {
+			return err
+		}
+	}
+	if !hasField {
+		return validationError("minimal satu field wajib diisi untuk pembaruan")
+	}
+	return nil
+}
+
+func validateAmount(value string) error {
+	if value == "" {
+		return validationError("amount wajib diisi")
+	}
+	if !amountPattern.MatchString(value) {
+		return validationError("amount harus desimal non-negatif maksimal 2 angka di belakang koma")
+	}
+	// NUMERIC(14,2): maksimal 12 digit di depan koma dan 2 di belakang koma.
+	parts := strings.SplitN(value, ".", 2)
+	if len(parts[0]) > 12 {
+		return validationError("amount melebihi batas NUMERIC(14,2)")
+	}
+	return nil
 }

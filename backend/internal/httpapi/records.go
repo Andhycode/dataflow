@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -20,6 +21,11 @@ type RecordsService interface {
 	List(ctx context.Context, params records.ListParams) (records.ListResult, error)
 	Count(ctx context.Context, params records.CountParams) (int64, error)
 	Dashboard(ctx context.Context) (records.DashboardResult, error)
+
+	Create(ctx context.Context, params records.CreateParams) (records.Record, error)
+	Get(ctx context.Context, id int64) (records.Record, error)
+	Update(ctx context.Context, id int64, params records.UpdateParams) (records.Record, error)
+	Delete(ctx context.Context, id int64) error
 }
 
 func listRecordsHandler(service RecordsService) gin.HandlerFunc {
@@ -90,10 +96,121 @@ func countRecordsHandler(service RecordsService) gin.HandlerFunc {
 	}
 }
 
+func createRecordsHandler(service RecordsService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if service == nil {
+			respondRecordsError(c, errors.New("records service tidak tersedia"))
+			return
+		}
+
+		var params records.CreateParams
+		if err := c.ShouldBindJSON(&params); err != nil {
+			respondRecordsError(c, records.NewValidationError("body request tidak valid"))
+			return
+		}
+
+		record, err := service.Create(c.Request.Context(), params)
+		if err != nil {
+			respondRecordsError(c, err)
+			return
+		}
+
+		c.JSON(http.StatusCreated, gin.H{"data": record})
+	}
+}
+
+func getRecordsHandler(service RecordsService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if service == nil {
+			respondRecordsError(c, errors.New("records service tidak tersedia"))
+			return
+		}
+
+		id, err := parseRecordID(c.Param("id"))
+		if err != nil {
+			respondRecordsError(c, err)
+			return
+		}
+
+		record, err := service.Get(c.Request.Context(), id)
+		if err != nil {
+			respondRecordsError(c, err)
+			return
+		}
+
+		c.JSON(http.StatusOK, gin.H{"data": record})
+	}
+}
+
+func updateRecordsHandler(service RecordsService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if service == nil {
+			respondRecordsError(c, errors.New("records service tidak tersedia"))
+			return
+		}
+
+		id, err := parseRecordID(c.Param("id"))
+		if err != nil {
+			respondRecordsError(c, err)
+			return
+		}
+
+		var params records.UpdateParams
+		if err := c.ShouldBindJSON(&params); err != nil {
+			respondRecordsError(c, records.NewValidationError("body request tidak valid"))
+			return
+		}
+
+		record, err := service.Update(c.Request.Context(), id, params)
+		if err != nil {
+			respondRecordsError(c, err)
+			return
+		}
+
+		c.JSON(http.StatusOK, gin.H{"data": record})
+	}
+}
+
+func deleteRecordsHandler(service RecordsService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if service == nil {
+			respondRecordsError(c, errors.New("records service tidak tersedia"))
+			return
+		}
+
+		id, err := parseRecordID(c.Param("id"))
+		if err != nil {
+			respondRecordsError(c, err)
+			return
+		}
+
+		if err := service.Delete(c.Request.Context(), id); err != nil {
+			respondRecordsError(c, err)
+			return
+		}
+
+		c.Status(http.StatusNoContent)
+	}
+}
+
+func parseRecordID(raw string) (int64, error) {
+	id, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || id <= 0 {
+		return 0, records.NewValidationError("id record tidak valid")
+	}
+	return id, nil
+}
+
 func respondRecordsError(c *gin.Context, err error) {
 	var validationErr *records.ValidationError
 	if errors.As(err, &validationErr) {
 		respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", validationErr.Message)
+		return
+	}
+
+	var notFoundErr *records.NotFoundError
+	if errors.As(err, &notFoundErr) {
+		respondError(c, http.StatusNotFound, "NOT_FOUND", notFoundErr.Error())
 		return
 	}
 

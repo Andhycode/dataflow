@@ -73,6 +73,12 @@ func NewRouterWithEnv(appEnv, distDir string, db Pinger, authService AuthService
 		dashboardHandler(recordsService),
 	)
 
+	recordsGroup := router.Group("/api/v1/records", requireAuth(authService))
+	recordsGroup.POST("", requireRole(auth.RoleAdmin, auth.RoleOperator), createRecordsHandler(recordsService))
+	recordsGroup.GET("/:id", requireRole(auth.RoleAdmin, auth.RoleOperator, auth.RoleViewer), getRecordsHandler(recordsService))
+	recordsGroup.PATCH("/:id", requireRole(auth.RoleAdmin, auth.RoleOperator), updateRecordsHandler(recordsService))
+	recordsGroup.DELETE("/:id", requireRole(auth.RoleAdmin, auth.RoleOperator), deleteRecordsHandler(recordsService))
+
 	usersGroup := router.Group("/api/v1/users")
 	usersGroup.Use(requireAuth(authService), requireRole(auth.RoleAdmin))
 	usersGroup.GET("", listUsersHandler(authService))

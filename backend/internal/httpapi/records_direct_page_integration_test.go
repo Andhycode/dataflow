@@ -75,6 +75,7 @@ func openDirectPageIntegrationPool(t *testing.T) *pgxpool.Pool {
 		"003_records_category_status_amount_index.sql",
 		"004_users_rbac.sql",
 		"005_page_anchors.sql",
+		"006_record_crud_anchor_dirty.sql",
 	}
 	for _, name := range migrationNames {
 		content, err := migrations.FS.ReadFile(name)

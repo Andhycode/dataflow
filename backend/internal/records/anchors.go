@@ -65,7 +65,7 @@ type AnchorBuildOptions struct {
 	BatchSize     int
 	ProgressEvery int64
 	Logf          func(format string, args ...any)
-	afterBatch    func(processed, anchors int64) error
+	AfterBatch    func(processed, anchors int64) error
 }
 
 func (o AnchorBuildOptions) normalized() (AnchorBuildOptions, error) {
@@ -325,8 +325,8 @@ func BuildAnchors(ctx context.Context, pool *pgxpool.Pool, scope AnchorScope, op
 			}
 			anchorCount += int64(len(batchAnchors))
 		}
-		if opts.afterBatch != nil {
-			if err := opts.afterBatch(processed, anchorCount); err != nil {
+		if opts.AfterBatch != nil {
+			if err := opts.AfterBatch(processed, anchorCount); err != nil {
 				return result, err
 			}
 		}
@@ -442,6 +442,40 @@ func publishAnchorGeneration(
 		}
 	}()
 
+	// Sebelum mempublikasikan generation baru, periksa apakah generation aktif
+	// yang sedang berjalan (sebelum rebuild) ATAU generation building yang
+	// sedang dipublikasikan telah ditandai dirty oleh mutasi CRUD yang terjadi
+	// selama proses build. Jika salah satu dirty, generation baru juga harus
+	// dirty agar direct page tidak menggunakan snapshot yang tidak mencakup
+	// mutasi terbaru.
+	//
+	// Ini menutup race PostgreSQL READ COMMITTED: jika mutation UPDATE dimulai
+	// sebelum publish commit lalu menunggu row lock, setelah lock dilepas
+	// kondisi WHERE state='active' mungkin tidak lagi cocok (generation lama
+	// sudah retired). Dengan menargetkan state IN ('active','building') pada
+	// mutation dan memeriksa kedua generation di sini, dirty marking tidak
+	// lolos meskipun publish sedang berlangsung.
+	var oldDirty, buildingDirty bool
+	if err := tx.QueryRow(ctx, `
+		SELECT COALESCE(dirty, FALSE)
+		FROM page_anchor_generations
+		WHERE state = 'active'
+		  AND sort = $1 AND "order" = $2
+		  AND filter_category = $3 AND filter_status = $4 AND filter_query = $5
+		  AND page_limit = $6
+		LIMIT 1
+	`, scope.Sort, scope.Order, scope.Category, scope.Status, scope.Query, scope.Limit).Scan(&oldDirty); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("cek dirty generation aktif lama: %w", err)
+	}
+	if err := tx.QueryRow(ctx, `
+		SELECT COALESCE(dirty, FALSE)
+		FROM page_anchor_generations
+		WHERE id = $1 AND state = 'building'
+	`, generationID).Scan(&buildingDirty); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("cek dirty generation building: %w", err)
+	}
+	newDirty := oldDirty || buildingDirty
+
 	if _, err := tx.Exec(ctx, `
 		UPDATE page_anchor_generations
 		SET state = 'retired', retired_at = now()
@@ -458,10 +492,11 @@ func publishAnchorGeneration(
 		SET state = 'active',
 		    record_count = $2,
 		    anchor_count = $3,
+		    dirty = $4,
 		    completed_at = now(),
 		    activated_at = now()
 		WHERE id = $1 AND state = 'building'
-	`, generationID, recordCount, anchorCount)
+	`, generationID, recordCount, anchorCount, newDirty)
 	if err != nil {
 		return fmt.Errorf("publikasikan generation anchor: %w", err)
 	}
@@ -483,6 +518,28 @@ func publishAnchorGeneration(
 
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit publikasi generation anchor: %w", err)
+	}
+	return nil
+}
+
+// MarkAnchorGenerationDirty menandai semua generation anchor aktif untuk scope
+// tertentu sebagai dirty. Generation dirty tidak boleh digunakan untuk direct
+// page navigation hingga generation baru dipublikasikan oleh builder. Panggilan
+// ini dilakukan setelah transaksi mutasi record berhasil commit agar direct page
+// jangan mengembalikan halaman yang mungkin sudah tidak akurat.
+func MarkAnchorGenerationDirty(ctx context.Context, pool *pgxpool.Pool, scope AnchorScope) error {
+	if pool == nil {
+		return fmt.Errorf("pool database nil")
+	}
+	if _, err := pool.Exec(ctx, `
+		UPDATE page_anchor_generations
+		SET dirty = TRUE
+		WHERE state IN ('active', 'building')
+		  AND sort = $1 AND "order" = $2
+		  AND filter_category = $3 AND filter_status = $4 AND filter_query = $5
+		  AND page_limit = $6
+	`, scope.Sort, scope.Order, scope.Category, scope.Status, scope.Query, scope.Limit); err != nil {
+		return fmt.Errorf("tandai generation anchor dirty: %w", err)
 	}
 	return nil
 }

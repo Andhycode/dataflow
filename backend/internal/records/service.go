@@ -2,12 +2,15 @@ package records
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -400,4 +403,237 @@ func cursorValue(record Record, sort Sort) string {
 		return record.Amount
 	}
 	return record.CreatedAt.UTC().Format(time.RFC3339Nano)
+}
+
+func scanRecordRow(row pgx.Row) (Record, error) {
+	var record Record
+	err := row.Scan(
+		&record.ID,
+		&record.Code,
+		&record.Name,
+		&record.Category,
+		&record.Status,
+		&record.Amount,
+		&record.CreatedAt,
+	)
+	if err != nil {
+		return Record{}, err
+	}
+	record.CreatedAt = record.CreatedAt.UTC()
+	return record, nil
+}
+
+// Get mengambil detail satu record berdasarkan id.
+func (s *Service) Get(ctx context.Context, id int64) (Record, error) {
+	if id <= 0 {
+		return Record{}, validationError("id tidak valid")
+	}
+	record, err := scanRecordRow(s.pool.QueryRow(ctx, `
+		SELECT id, code, name, category, status, amount::text, created_at
+		FROM records
+		WHERE id = $1
+	`, id))
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return Record{}, &NotFoundError{ID: id}
+		}
+		return Record{}, fmt.Errorf("query record: %w", err)
+	}
+	return record, nil
+}
+
+// Create menyimpan record baru dan mengembalikan record yang dibuat.
+// Setelah commit berhasil, cache count di-invalidasi dan generation anchor
+// default ditandai dirty agar direct page tidak menggunakan anchor yang stale.
+func (s *Service) Create(ctx context.Context, params CreateParams) (Record, error) {
+	if err := params.Validate(); err != nil {
+		return Record{}, err
+	}
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Record{}, fmt.Errorf("mulai transaksi create: %w", err)
+	}
+	defer func() {
+		rollbackCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := tx.Rollback(rollbackCtx); err != nil && !errors.Is(err, pgx.ErrTxClosed) {
+			log.Printf("rollback transaksi create gagal: %v", err)
+		}
+	}()
+
+	record, err := scanRecordRow(tx.QueryRow(ctx, `
+		INSERT INTO records (code, name, category, status, amount)
+		VALUES ($1, $2, $3, $4, $5)
+		RETURNING id, code, name, category, status, amount::text, created_at
+	`, strings.TrimSpace(params.Code), strings.TrimSpace(params.Name), params.Category, params.Status, params.Amount))
+	if err != nil {
+		return Record{}, fmt.Errorf("create record: %w", err)
+	}
+
+	// Tandai generation anchor dirty dalam transaksi yang sama agar mutasi
+	// dan dirty marking atomik: jika proses crash setelah commit, generation
+	// sudah ditandai dirty; jika sebelum commit, keduanya rollback.
+	scope := DefaultAnchorScope()
+	if _, err := tx.Exec(ctx, `
+		UPDATE page_anchor_generations
+		SET dirty = TRUE
+		WHERE state IN ('active', 'building')
+		  AND sort = $1 AND "order" = $2
+		  AND filter_category = $3 AND filter_status = $4 AND filter_query = $5
+		  AND page_limit = $6
+	`, scope.Sort, scope.Order, scope.Category, scope.Status, scope.Query, scope.Limit); err != nil {
+		return Record{}, fmt.Errorf("tandai anchor dirty setelah create: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return Record{}, fmt.Errorf("commit create: %w", err)
+	}
+
+	// Invalidate cache count setelah commit berhasil agar tidak stale.
+	s.InvalidateCountCache()
+	return record, nil
+}
+
+// Update memperbarui field record yang diisi dalam params.
+// Record yang tidak ditemukan mengembalikan NotFoundError.
+func (s *Service) Update(ctx context.Context, id int64, params UpdateParams) (Record, error) {
+	if id <= 0 {
+		return Record{}, validationError("id tidak valid")
+	}
+	if err := params.Validate(); err != nil {
+		return Record{}, err
+	}
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Record{}, fmt.Errorf("mulai transaksi update: %w", err)
+	}
+	defer func() {
+		rollbackCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := tx.Rollback(rollbackCtx); err != nil && !errors.Is(err, pgx.ErrTxClosed) {
+			log.Printf("rollback transaksi update gagal: %v", err)
+		}
+	}()
+
+	setClauses := make([]string, 0, 5)
+	args := make([]any, 0, 6)
+	addArg := func(value any) string {
+		args = append(args, value)
+		return "$" + strconv.Itoa(len(args))
+	}
+
+	if params.Code != nil {
+		setClauses = append(setClauses, "code = "+addArg(strings.TrimSpace(*params.Code)))
+	}
+	if params.Name != nil {
+		setClauses = append(setClauses, "name = "+addArg(strings.TrimSpace(*params.Name)))
+	}
+	if params.Category != nil {
+		setClauses = append(setClauses, "category = "+addArg(*params.Category))
+	}
+	if params.Status != nil {
+		setClauses = append(setClauses, "status = "+addArg(*params.Status))
+	}
+	if params.Amount != nil {
+		setClauses = append(setClauses, "amount = "+addArg(*params.Amount))
+	}
+
+	args = append(args, id)
+	idArg := "$" + strconv.Itoa(len(args))
+
+	query := "UPDATE records SET " + strings.Join(setClauses, ", ") +
+		" WHERE id = " + idArg +
+		" RETURNING id, code, name, category, status, amount::text, created_at"
+
+	record, err := scanRecordRow(tx.QueryRow(ctx, query, args...))
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return Record{}, &NotFoundError{ID: id}
+		}
+		return Record{}, fmt.Errorf("update record: %w", err)
+	}
+
+	// Tandai generation anchor dirty dalam transaksi yang sama agar mutasi
+	// dan dirty marking atomik.
+	scope := DefaultAnchorScope()
+	if _, err := tx.Exec(ctx, `
+		UPDATE page_anchor_generations
+		SET dirty = TRUE
+		WHERE state IN ('active', 'building')
+		  AND sort = $1 AND "order" = $2
+		  AND filter_category = $3 AND filter_status = $4 AND filter_query = $5
+		  AND page_limit = $6
+	`, scope.Sort, scope.Order, scope.Category, scope.Status, scope.Query, scope.Limit); err != nil {
+		return Record{}, fmt.Errorf("tandai anchor dirty setelah update: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return Record{}, fmt.Errorf("commit update: %w", err)
+	}
+
+	s.InvalidateCountCache()
+	return record, nil
+}
+
+// Delete menghapus record berdasarkan id. Record yang tidak ditemukan
+// mengembalikan NotFoundError.
+func (s *Service) Delete(ctx context.Context, id int64) error {
+	if id <= 0 {
+		return validationError("id tidak valid")
+	}
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("mulai transaksi delete: %w", err)
+	}
+	defer func() {
+		rollbackCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := tx.Rollback(rollbackCtx); err != nil && !errors.Is(err, pgx.ErrTxClosed) {
+			log.Printf("rollback transaksi delete gagal: %v", err)
+		}
+	}()
+
+	tag, err := tx.Exec(ctx, `
+		DELETE FROM records
+		WHERE id = $1
+	`, id)
+	if err != nil {
+		return fmt.Errorf("delete record: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return &NotFoundError{ID: id}
+	}
+
+	// Tandai generation anchor dirty dalam transaksi yang sama agar mutasi
+	// dan dirty marking atomik.
+	scope := DefaultAnchorScope()
+	if _, err := tx.Exec(ctx, `
+		UPDATE page_anchor_generations
+		SET dirty = TRUE
+		WHERE state IN ('active', 'building')
+		  AND sort = $1 AND "order" = $2
+		  AND filter_category = $3 AND filter_status = $4 AND filter_query = $5
+		  AND page_limit = $6
+	`, scope.Sort, scope.Order, scope.Category, scope.Status, scope.Query, scope.Limit); err != nil {
+		return fmt.Errorf("tandai anchor dirty setelah delete: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit delete: %w", err)
+	}
+
+	s.InvalidateCountCache()
+	return nil
+}
+
+// InvalidateCountCache menghapus seluruh entri cache count agar pemanggilan
+// Count berikutnya mengambil nilai terbaru dari database. Dipanggil hanya
+// setelah transaksi mutasi berhasil commit.
+func (s *Service) InvalidateCountCache() {
+	s.countMu.Lock()
+	s.countCache = make(map[string]*countCacheEntry)
+	s.countMu.Unlock()
 }

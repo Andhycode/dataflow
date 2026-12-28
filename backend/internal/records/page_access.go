@@ -46,6 +46,7 @@ type pageAnchorRecord struct {
 	State        string
 	RecordCount  int64
 	AnchorCount  int64
+	Dirty        bool
 	Cursor       pgtype.Text
 }
 
@@ -63,7 +64,7 @@ func buildActivePageAnchorQuery(params ListParams) (string, []any, error) {
 	}
 
 	const query = `SELECT g.id, g.sort, g."order", g.filter_category, g.filter_status, g.filter_query,
-       g.page_limit, g.state, g.record_count, g.anchor_count, a.cursor
+        g.page_limit, g.state, g.record_count, g.anchor_count, g.dirty, a.cursor
 FROM page_anchor_generations AS g
 LEFT JOIN page_anchors AS a
   ON a.generation_id = g.id AND a.page_number = $7
@@ -154,6 +155,7 @@ func (s *Service) resolvePageCursor(ctx context.Context, params ListParams) (Cur
 		&record.State,
 		&record.RecordCount,
 		&record.AnchorCount,
+		&record.Dirty,
 		&record.Cursor,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -169,6 +171,12 @@ func (s *Service) resolvePageCursor(ctx context.Context, params ListParams) (Cur
 	totalPages, err := validatePageAnchorRecord(params, record)
 	if err != nil {
 		return Cursor{}, err
+	}
+	if record.Dirty {
+		return Cursor{}, newPageError(
+			PageErrorGenerationUnavailable,
+			"anchor generation untuk konteks ini layak rebuild karena data telah berubah",
+		)
 	}
 	if int64(*params.Page) > totalPages {
 		return Cursor{}, validationError("page melebihi total halaman")

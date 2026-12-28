@@ -485,7 +485,7 @@ func TestBuildAnchorsIntegration(t *testing.T) {
 		_, err = BuildAnchors(ctx, pool, DefaultAnchorScope(), AnchorBuildOptions{
 			BatchSize: 30,
 			Logf:      logNoop,
-			afterBatch: func(processed, anchors int64) error {
+			AfterBatch: func(processed, anchors int64) error {
 				calls++
 				if anchors == 0 {
 					t.Fatalf("simulasi gagal seharusnya berjalan setelah ada anchor staging")
