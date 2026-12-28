@@ -1,10 +1,13 @@
 # Arsitektur DataFlow
 
 Status: **backend Stage 1–5, frontend Stage 6–9, pengerasan Stage 11–13,
-RBAC Stage 14, serta redesign dark-only dan dashboard Stage 15–15.1 sudah
-diimplementasikan**. Deployment produksi native (systemd/manual) masih
-tersisa. Detail keputusan MVP, skema database, indeks, endpoint, dan RBAC ada
-di `docs/mvp-design.md`.
+RBAC Stage 14, redesign dark-only dan dashboard Stage 15–15.1, serta backend
+Direct Page Navigation Tahap 1–3 (dense page anchors + `GET
+/api/v1/records?page=N` dan input direct page di frontend Records) sudah
+diimplementasikan**. Deployment produksi native
+(systemd/manual) masih tersisa. Detail keputusan MVP, skema database, indeks,
+endpoint, dan RBAC ada di `docs/mvp-design.md`; detail anchor ada di
+`docs/page-anchors.md`.
 
 ## 1. Tujuan dan Batasan
 
@@ -85,9 +88,15 @@ di `docs/mvp-design.md`.
   bukan path `/api/v1`); nilai kosong berarti same-origin.
 - Tabel `records` memakai pencarian kode/nama, filter kategori/status, sorting
   `created_at`/`amount` (`asc`/`desc`), dan pagination keyset server-side
-  (stack cursor halaman yang pernah dikunjungi dengan `Pertama`, `Sebelumnya`,
-  input nomor halaman, `Berikutnya`, dan `Terakhir`) tanpa `OFFSET`/`COUNT(*)`.
-  Virtualisasi baris ditunda sampai DOM terbukti berat.
+  (`Pertama`, `Sebelumnya`, input nomor halaman, `Berikutnya`, `Terakhir`)
+  tanpa `OFFSET`. Total halaman dihitung dari `GET /api/v1/records/count`
+  (cache in-memory 5 menit per konteks filter); `Terakhir` langsung membuka
+  halaman terakhir memakai reverse keyset tanpa cursor dengan
+  `limit = count % limit` (atau `limit` bila habis dibagi), lalu
+  `Sebelumnya` memakai `prev_cursor` mode reverse. Virtualisasi baris ditunda
+  sampai DOM terbukti berat. Backend sudah mendukung direct page
+  `GET /api/v1/records?page=N` (Tahap 2), tetapi frontend Tahap 2 belum
+  mengubah navigasi halaman dan tetap memakai alur cursor/reverse di atas.
 - Token JWT disimpan di `sessionStorage` key `dataflow-auth-token`. Password
   dan secret tidak disimpan di storage frontend. Risiko XSS dicatat; jangan
   merender HTML dari input pengguna.
@@ -295,44 +304,61 @@ mencegah horizontal overflow.
 
 | Aspek | Implementasi frontend |
 |---|---|
-| Parameter | `limit=20` (konstanta, batas server 1–100), `cursor` hanya bila ada, `category`/`status` whitelist, `q` hanya bila valid, `sort=created_at|amount`, `order=asc|desc` |
-| Response | `data: RecordItem[]` (id, code, name, category, status, amount string, created_at) dan `page: { limit, has_more, next_cursor }`; tanpa total/count |
-| Service | `services/records.ts` memanggil `apiClient.get('/api/v1/records', { params, signal })`; tidak ada HTTP client kedua dan `AbortSignal` dari TanStack Query diteruskan ke Axios |
-| Query | `hooks/useRecords.ts` memakai key `['records', limit, cursor, category, status, q, sort, order]`, `retry: false`; cache memakai `staleTime` global 30 detik sehingga halaman yang baru dikunjungi dapat ditampilkan ulang tanpa request berulang |
+| Parameter | `limit=20` (batas server 1–100; halaman terakhir memakai sisa `count % limit` atau `limit`), `cursor` hanya bila ada, `page` hanya untuk direct page pada scope default tanpa `cursor`, `direction=forward|reverse` (`reverse` tanpa cursor untuk `Terakhir`), `category`/`status` whitelist, `q` hanya bila valid, `sort=created_at|amount`, `order=asc|desc` |
+| Response | `data: RecordItem[]` (id, code, name, category, status, amount string, created_at) dan `page: { limit, has_more_forward, has_more_reverse, next_cursor, prev_cursor }` |
+| Count | `GET /api/v1/records/count?category=&status=&q=` mengembalikan `{ count }`; filter/search sama dengan list, cache in-memory per konteks filter TTL 5 menit, single-flight, stale-while-revalidate, timeout handler 10 detik |
+| Service | `services/records.ts` memanggil `apiClient.get('/api/v1/records', { params, signal })` dan `fetchRecordsCount` ke `/api/v1/records/count`; tidak ada HTTP client kedua dan `AbortSignal` dari TanStack Query diteruskan ke Axios |
+| Query | `hooks/useRecords.ts` memakai key `['records', limit, cursor, page, direction, category, status, q, sort, order]` untuk list (descriptor direct page dan cursor dibedakan oleh slot `page`/`cursor`) dan `['records', 'count', category, status, q]` untuk count, `retry: false`; cache memakai `staleTime` global 30 detik sehingga halaman yang baru dikunjungi dapat ditampilkan ulang tanpa request berulang, sedangkan direct page selalu meminta data segar |
 | Tanpa data lama | Tidak memakai `placeholderData`; saat query key baru belum ada di cache, tabel diganti skeleton 6 baris sehingga data filter lama tidak tampil seolah hasil query baru. Perubahan key membatalkan request lama; race condition diuji dengan dua perubahan filter beruntun |
-| Tanpa OFFSET/COUNT | Tidak pernah mengirim `offset`, `count`, atau mengambil seluruh data; total record tidak dihitung di frontend |
+| Tanpa OFFSET | Tidak pernah mengirim `offset` atau mengambil seluruh data; total record hanya diambil lewat endpoint count yang di-cache dan dihitung menjadi `totalPages = max(1, ceil(count / limit))`; bila count gagal, total tetap `null` (`/ ?`) dan `Terakhir` disabled. Halaman terakhir diambil dengan `direction=reverse` tanpa cursor dan `limit = count % limit` (atau `limit` jika habis dibagi), sehingga urutan data tetap mengikuti `sort`/`order` aktif |
 
 **State dan komponen:**
 
 - `pages/RecordsPage.tsx`: state search input, debounced search, kategori,
-  status, sort, order, serta state pagination `{ filterKey, cursors,
+  status, sort, order, serta state pagination `{ filterKey, pages,
   pageNumber, totalPages }` di memori. `filterKey` merangkum query aktif;
-  cursor hanya dipakai bila konteksnya cocok. `cursors[index]` menyimpan
-  cursor untuk halaman `index + 1`, sehingga halaman yang pernah dikunjungi
-  dapat dibuka kembali (memakai cache TanStack Query atau request cursor yang
-  sama). Handler filter/status/sort/order dan timer debounce search mereset
-  pagination ke halaman pertama. **Berikutnya** menyimpan `next_cursor` saat
-  ini lalu berpindah halaman; **Sebelumnya** dan **Pertama** memindahkan
-  `pageNumber` ke cursor yang sudah tersimpan; **Terakhir** dan input nomor
-  halaman hanya mengizinkan halaman yang sudah dikenal/tersimpan atau
-  halaman berikutnya dari halaman aktif, dan menolak nomor di luar total bila
-  total sudah diketahui. Karena respons API hanya membawa `has_more` dan
-  `next_cursor` tanpa total, `totalPages` tetap `null` (ditampilkan `/ ?`)
-  sampai halaman terakhir (`has_more=false`) tercapai; setelah itu total
-  dipertahankan selama konteks filter sama. Validasi input: bilangan bulat
-  1..total bila total diketahui, tidak berpindah saat halaman belum dapat
-  diakses langsung, dan error ditampilkan lewat `role="alert"`.
+  descriptor halaman hanya dipakai bila konteksnya cocok. Setiap entri
+  `pages[n]` menyimpan `{ direction, cursor?, page?, limit }`; descriptor
+  direct page memakai `page` tanpa `cursor`, sedangkan halaman cursor memakai
+  `next_cursor`/`prev_cursor`. **Berikutnya** menyimpan `next_cursor` dengan
+  mode forward; **Terakhir** langsung menyimpan descriptor halaman terakhir
+  `{ direction: 'reverse', limit: lastPageSize }` tanpa cursor lalu berpindah
+  ke `totalPages`; **Sebelumnya** memakai descriptor tersimpan atau
+  `prev_cursor` dari respons aktif dengan mode reverse sehingga halaman
+  sebelum halaman terakhir dapat dituju tanpa melewati halaman satu per satu;
+  **Pertama** kembali ke descriptor halaman pertama. Input nomor halaman
+  (Tahap 3) aktif hanya untuk konteks default `limit=20`, `sort=created_at`,
+  `order=desc`, tanpa filter/search; Enter mengirim `page=N` tanpa cursor
+  untuk `N >= 2`, halaman 1 memakai keyset normal, dan setelah direct page
+  `Berikutnya`/`Sebelumnya` memakai cursor respons. Di luar scope input
+  disabled dan tidak mengirim request `page`. Handler filter/status/sort/order
+  dan timer debounce search mereset pagination dan draft ke halaman pertama,
+  membatalkan request direct page yang masih berjalan, serta mengabaikan hasil
+  basi lewat loader dengan `AbortController` dan ID request. Hook count berjalan
+  otomatis saat `/records` dibuka dan setiap filter/search berubah (konsisten
+  dengan debounce 350 ms); `totalPages` dihitung dari `count` dan
+  dipertahankan selama konteks filter sama. Bila count belum/tidak tersedia,
+  fallback memakai halaman terakhir yang tercapai (`has_more_forward=false`)
+  atau `null` (`/ ?`) sehingga kontrol tidak mengarang total. Validasi input:
+  bilangan bulat positif 1..total, total belum tersedia ditolak, request
+  berjalan dinonaktifkan agar tidak dobel, error ditampilkan inline lewat
+  `role="alert"`, input sinkron ke halaman baru setelah sukses dan kembali ke
+  halaman aktif terakhir setelah gagal. `Berikutnya` dinonaktifkan saat
+  `has_more_forward=false` atau sudah berada di halaman terakhir.
 - `components/records/RecordsPagination.tsx`: footer pagination khusus Records
-  dengan urutan `Pertama | Sebelumnya | [input nomor] / total | Berikutnya |
-  Terakhir`. Input menyatu dengan indikator `/ total` (tanpa input kedua atau
-  tombol Go); Enter mengirim form, Escape membatalkan draft, perubahan filter
-  mereset draft. Tombol pertama/sebelumnya disabled di halaman pertama (atau
-  saat memuat), berikutnya/terakhir disabled saat `has_more=false`, total
-  belum diketahui, atau halaman terakhir; input disabled saat request halaman
-  berjalan. Saat `totalPages === null`, status menjelaskan bahwa total halaman
-  belum diketahui dan `Terakhir` tetap disabled. Label tombol `Pertama` dan
-  `Terakhir` disembunyikan pada lebar `lg` sampai sebelum `xl` agar navigasi
-  tidak terpotong di desktop dengan sidebar.
+  dengan urutan `Pertama | Sebelumnya | Halaman [input] dari total | Berikutnya |
+  Terakhir` (tanpa tombol Go/Apply). Enter mengirim form, Escape mereset
+  draft/error ke halaman aktif, perubahan filter mereset komponen lewat
+  `filterKey`; input menampilkan halaman target saat request berjalan lalu
+  sinkron ke halaman baru setelah sukses atau kembali ke halaman aktif dengan
+  error inline setelah gagal. Tombol pertama/sebelumnya disabled di halaman
+  pertama (atau saat memuat), berikutnya disabled saat `has_more_forward=false`,
+  terakhir disabled saat total belum diketahui atau halaman terakhir; input
+  disabled saat request halaman berjalan atau di luar scope direct page. Saat
+  `totalPages === null`, status menjelaskan bahwa total halaman belum diketahui
+  dan `Terakhir` tetap disabled. Label tombol `Pertama` dan `Terakhir`
+  disembunyikan pada lebar `lg` sampai sebelum `xl` agar navigasi tidak
+  terpotong di desktop dengan sidebar.
 - `components/records/RecordsFilterPanel.tsx`: input `type="search"` dengan
   hint dan feedback aturan API, debounce 350 ms, batas 3–100 karakter
   (`Array.from` menghitung rune/kode poin), serta select Kategori (8 nilai
@@ -573,6 +599,10 @@ mencegah horizontal overflow.
     filter `category` + `status` + sort `amount` (Stage 9.1).
   - `004_users_rbac.sql`: kolom `users.role` + constraint
     `users_role_valid` (Stage 14).
+  - `005_page_anchors.sql`: tabel `page_anchor_generations` dan
+    `page_anchors` untuk dense page anchors; dibangun oleh
+    `cmd/anchor-builder` (Tahap 1) dan dibaca API direct page `page>=2`
+    (Tahap 2).
 - Indeks `records`: PK `id`, 1 unique btree `code`, **6 btree komposit**
   (`(created_at,id)`, `(amount,id)`, `(category,created_at,id)`,
   `(status,created_at,id)`, `(category,status,created_at,id)`,
@@ -592,13 +622,38 @@ Contoh: mengambil daftar record dengan pencarian, filter, dan sort.
    role terbaru dari database berdasarkan `sub`, lalu menyimpan keduanya di
    context; `requireRole` memeriksa role sebelum handler dijalankan.
 3. Handler memvalidasi parameter: `limit` 1–100, `q` 3–100 karakter, whitelist
-   `category`/`status`/`sort`/`order`, serta cursor versi 2 (base64url, maks
-   512 byte, cocok dengan sort/order dan hash konteks `category`/`status`/`q`).
+   `category`/`status`/`sort`/`order`/`direction`, `page` opsional sebagai
+   integer positif murni (tanpa `0`/negatif/desimal/non-numerik/kosong
+   eksplisit/duplikat, tidak boleh bersama `cursor`), serta cursor versi 2
+   (base64url, maks 512 byte, cocok dengan sort/order dan hash konteks
+   `category`/`status`/`q`). `page` hanya valid untuk `limit=20`,
+   `sort=created_at`, `order=desc`, arah `forward`, tanpa filter/search; di
+   luar itu ditolak `400 VALIDATION_ERROR` tanpa fallback.
 4. Repository menyusun query parameterized dari fragmen SQL konstan dan
    mengambil `limit + 1` baris dengan keyset predicate
-   `(sort_col, id) < atau > (cursor_value, cursor_id)`.
-5. Backend mengembalikan JSON `{ data, page: { limit, has_more, next_cursor } }`
-   tanpa total count.
+   `(sort_col, id) < atau > (cursor_value, cursor_id)`; mode `direction=reverse`
+   membaca dari ujung akhir urutan dengan predikat terbalik lalu baris dibalik
+   agar tampilan tetap mengikuti `sort`/`order` forward. `Terakhir` memakai
+   `direction=reverse` tanpa cursor dan `limit = count % limit` (atau `limit`).
+   Untuk direct page, `page=1` memakai keyset normal; `page>=2` menjalankan
+   satu query `SELECT` generation `active` + `LEFT JOIN page_anchors` (snapshot
+   yang sama saat rebuild), memvalidasi konteks, `record_count`/`anchor_count`,
+   batas total halaman, keberadaan anchor, dan `DecodeCursor` cursor v2, lalu
+   memasukkan cursor anchor ke `Service.List`/query keyset yang sama. `page`
+   yang melebihi total halaman menghasilkan `400 VALIDATION_ERROR`; generation
+   tidak tersedia/anchor hilang/cursor rusak/metadata tidak konsisten
+   menghasilkan `503` dengan kode `PAGE_GENERATION_UNAVAILABLE`,
+   `PAGE_ANCHOR_NOT_FOUND`, `PAGE_ANCHOR_INVALID`, atau
+   `PAGE_GENERATION_INVALID` tanpa detail internal. Tidak ada `OFFSET`,
+   `ROW_NUMBER`, atau query pagination kedua.
+5. Backend mengembalikan JSON `{ data, page: { limit, has_more_forward,
+   has_more_reverse, next_cursor, prev_cursor } }`.
+6. Frontend memanggil `GET /api/v1/records/count` dengan filter/search aktif
+   (tanpa `limit`/`cursor`) untuk menghitung total halaman; backend menyajikan
+   hasil dari cache 5 menit per konteks filter atau query count terparameter.
+7. Setelah halaman terakhir dimuat, `Sebelumnya` mengirim `direction=reverse`
+   dengan `cursor=prev_cursor` (dan filter/search/sort/order aktif) untuk
+   mengambil halaman sebelumnya tanpa `OFFSET`.
 
 ## 5. Strategi Performa untuk 1,5 Juta Record
 
@@ -606,12 +661,17 @@ Prinsip: **jangan pernah memuat seluruh data ke memori** dan **jangan
 melakukan pekerjaan yang tumbuh linear tanpa batas pada tiap request**.
 
 - **Pagination keyset/cursor wajib**, tanpa `OFFSET`; urutan selalu memakai
-  tiebreaker `id` agar stabil. `limit` default 20, maksimum 100.
+  tiebreaker `id` agar stabil. `limit` default 20, maksimum 100. Direct page
+  `page>=2` hanya mengganti titik awal dengan cursor anchor dari generation
+  `active` (scope unfiltered default), bukan pagination kedua.
 - **Indeks tepat guna** sesuai pola query (lihat daftar di bagian Database).
   Indeks komposit: kolom equality filter → kolom sort → `id`.
   Tambah/ubah indeks hanya berdasarkan `EXPLAIN (ANALYZE, BUFFERS)` dan k6.
-- **Tanpa COUNT penuh per request.** Respons memakai `has_more` dan
-  `next_cursor`.
+- **List tanpa COUNT penuh per request.** Respons list memakai
+  `has_more_forward`/`next_cursor`; total halaman diambil lewat endpoint
+  terpisah `GET /api/v1/records/count` yang di-cache in-memory 5 menit per
+  konteks filter (single-flight + stale-while-revalidate) dan memakai query
+  `count(*)` parameterized dengan predikat yang sama seperti list.
 - **Search kode exact atau nama**: `code = $q` (unique index
   `records_code_uidx`) **atau** `name ILIKE '%q%'` (min 3 karakter, GIN
   `gin_trgm_ops`); kedua cabang digabung dengan `UNION`, input di-escape dan
@@ -626,6 +686,19 @@ melakukan pekerjaan yang tumbuh linear tanpa batas pada tiap request**.
   termasuk indeks sebelum seed, dan `cmd/seed` tidak membuat indeks atau
   menjalankan `VACUUM`. Rancangan awal membuat indeks setelah bulk load;
   perilaku CLI aktual dijelaskan di `docs/mvp-design.md`.
+- **Dense page anchors (Tahap 1–2).** `cmd/anchor-builder` membangun anchor
+  halaman untuk scope unfiltered `limit=20`, `sort=created_at`, `order=desc`
+  dengan keyset scan yang sama seperti list query, batch `CopyFrom`, dan satu
+  generation `active` per konteks. Anchor halaman `N` menyimpan cursor v2
+  record terakhir halaman `N-1`; halaman 1 tidak punya anchor. Build berjalan
+  di luar request HTTP, gagal tidak mengganti generation aktif, dan rebuild
+  membuat generation baru secara atomik. API `GET /api/v1/records?page=N`
+  me-resolve anchor generation `active` dalam satu statement lalu memakai
+  query keyset yang sama; lookup memakai PK `page_anchors_pkey` dan list
+  memakai `records_created_at_id_idx`, tanpa `OFFSET`. Direct page hanya
+  didukung untuk scope di atas; filter/sort lain tetap memakai cursor biasa.
+  Detail operasional, validasi, error, konsistensi, test, dan hasil ukur ada
+  di `docs/page-anchors.md`.
 - **Payload dibatasi.** Maks 100 record per respons (kompresi ditunda sampai
   terukur perlu).
 - **Pool database kecil** (`MaxConns=5`, maksimal 5) dan query memakai context
@@ -721,8 +794,9 @@ Sudah diputuskan (detail di `docs/mvp-design.md`):
   RBAC admin-only untuk list user dan ubah role.
 - Role `admin`/`operator`/`viewer` per user dari database; semua role membaca
   records; manajemen user hanya admin; admin terakhir dilindungi.
-- Keyset pagination tanpa total count; search kode exact atau substring nama;
-  filter kategori/status; sort `created_at`/`amount`.
+- Keyset pagination dengan total halaman dari endpoint count ter-cache
+  (5 menit per filter); search kode exact atau substring nama; filter
+  kategori/status; sort `created_at`/`amount`.
 - JWT HS256 1 jam di `sessionStorage`; frontend produksi disajikan backend Go.
 - Generator Go streaming + `pgx.CopyFrom`; migrasi diterapkan lebih dulu oleh
   `cmd/migrate` (termasuk indeks), dan `cmd/seed` hanya memuat data bertahap
@@ -735,4 +809,4 @@ Ditunda sampai ada kebutuhan/hasil ukur:
 - CRUD/import/export record.
 - Indeks tambahan untuk kombinasi `sort=amount` + filter/search di luar
   `category` + `status` + `amount` yang sudah diindeks (migration `003`).
-- Total count, kompresi gzip, virtualisasi baris frontend.
+- Total count real-time tanpa cache, kompresi gzip, virtualisasi baris frontend.

@@ -1,4 +1,12 @@
 import { useId, useState, type FormEvent, type KeyboardEvent } from 'react';
+import {
+  createInitialPageInputState,
+  formatPageNumber,
+  getPageInputValue,
+  resetPageInputState,
+  shouldResetPageInputOnKey,
+  submitPageNumberInput,
+} from '../../utils/recordsPagination';
 import { Button } from '../ui/Button';
 
 export interface RecordsPaginationProps {
@@ -8,6 +16,10 @@ export interface RecordsPaginationProps {
   hasNext: boolean;
   disabled: boolean;
   isLoadingPage: boolean;
+  directPageEnabled: boolean;
+  pendingPage?: number | null;
+  pageError?: string | null;
+  onPageErrorDismiss?: () => void;
   onFirst: () => void;
   onPrevious: () => void;
   onNext: () => void;
@@ -91,6 +103,10 @@ export function RecordsPagination({
   hasNext,
   disabled,
   isLoadingPage,
+  directPageEnabled,
+  pendingPage = null,
+  pageError,
+  onPageErrorDismiss,
   onFirst,
   onPrevious,
   onNext,
@@ -100,10 +116,12 @@ export function RecordsPagination({
   const inputId = useId();
   const statusId = useId();
   const errorId = useId();
-  const [draft, setDraft] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const directPageHintId = useId();
+  const [inputState, setInputState] = useState(createInitialPageInputState);
 
-  const pageValue = draft ?? String(pageNumber);
+  const pageValue = getPageInputValue(inputState.draft, pendingPage, pageNumber);
+  const displayedError = inputState.error ?? pageError ?? null;
+  const inputDisabled = disabled || !directPageEnabled;
   const firstDisabled = disabled || !hasPrevious;
   const previousDisabled = disabled || !hasPrevious;
   const nextDisabled = disabled || !hasNext;
@@ -113,58 +131,58 @@ export function RecordsPagination({
   const statusText = isLoadingPage
     ? 'Memuat halaman...'
     : totalPages === null
-      ? 'Total halaman belum diketahui.'
-      : `Total ${totalPages} halaman.`;
+      ? `Halaman ${formatPageNumber(pageNumber)}. Total halaman belum diketahui.`
+      : `Halaman ${formatPageNumber(pageNumber)} dari ${formatPageNumber(totalPages)}.`;
 
   const describedBy = [
-    error ? errorId : null,
-    !error && totalPages === null && !isLoadingPage ? statusId : null,
+    !directPageEnabled ? directPageHintId : null,
+    displayedError ? errorId : null,
+    !displayedError && totalPages === null && !isLoadingPage ? statusId : null,
   ]
     .filter(Boolean)
     .join(' ') || undefined;
 
   function clearInputState() {
-    setDraft(null);
-    setError(null);
+    setInputState(resetPageInputState());
+  }
+
+  function dismissPageError() {
+    if (pageError) {
+      onPageErrorDismiss?.();
+    }
   }
 
   function runAction(action: () => void) {
     clearInputState();
+    dismissPageError();
     action();
   }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (disabled) {
+    const result = submitPageNumberInput({
+      rawValue: pageValue,
+      totalPages,
+      disabled,
+      directPageEnabled,
+      onPageSubmit,
+    });
+    if (result.status === 'ignored') {
+      return;
+    }
+    if (result.status === 'error') {
+      setInputState((previous) => ({ ...previous, error: result.message }));
       return;
     }
 
-    const trimmed = pageValue.trim();
-    if (!/^\d+$/.test(trimmed)) {
-      setError('Masukkan nomor halaman berupa angka bulat minimal 1.');
-      return;
-    }
-
-    const target = Number(trimmed);
-    if (!Number.isSafeInteger(target) || target < 1) {
-      setError('Masukkan nomor halaman berupa angka bulat minimal 1.');
-      return;
-    }
-
-    const nextError = onPageSubmit(target);
-    if (nextError) {
-      setError(nextError);
-      return;
-    }
-
-    setError(null);
-    setDraft(null);
+    clearInputState();
   }
 
   function handleInputKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    if (event.key === 'Escape') {
+    if (shouldResetPageInputOnKey(event.key)) {
       event.preventDefault();
       clearInputState();
+      dismissPageError();
     }
   }
 
@@ -225,27 +243,36 @@ export function RecordsPagination({
                 autoComplete="off"
                 value={pageValue}
                 onChange={(event) => {
-                  setDraft(event.target.value);
-                  if (error) {
-                    setError(null);
-                  }
+                  setInputState({ draft: event.target.value, error: null });
+                  dismissPageError();
                 }}
                 onKeyDown={handleInputKeyDown}
-                disabled={disabled}
-                aria-invalid={error ? true : undefined}
+                disabled={inputDisabled}
+                title={
+                  directPageEnabled
+                    ? 'Ketik nomor halaman lalu tekan Enter'
+                    : 'Navigasi halaman langsung hanya tersedia untuk urutan tanggal dibuat menurun tanpa filter atau pencarian'
+                }
+                aria-invalid={displayedError ? true : undefined}
                 aria-describedby={describedBy}
-                className="focus-ring h-7 w-11 rounded-md border border-control-border bg-background px-1 text-center text-label font-semibold tabular-nums text-foreground transition-colors disabled:cursor-not-allowed disabled:border-border disabled:bg-surface-muted disabled:text-muted disabled:opacity-70"
+                className="focus-ring h-7 w-16 rounded-md border border-control-border bg-background px-1 text-center text-label font-semibold tabular-nums text-foreground transition-colors disabled:cursor-not-allowed disabled:border-border disabled:bg-surface-muted disabled:text-muted disabled:opacity-70"
               />
               <span
-                className="text-meta tabular-nums text-muted"
+                className="whitespace-nowrap text-meta tabular-nums text-muted"
                 title={
                   totalPages === null
                     ? 'Total halaman belum diketahui'
-                    : `Dari ${totalPages} halaman`
+                    : `Dari ${formatPageNumber(totalPages)} halaman`
                 }
               >
-                / {totalPages ?? '?'}
+                dari {totalPages === null ? '?' : formatPageNumber(totalPages)}
               </span>
+              {!directPageEnabled ? (
+                <span id={directPageHintId} className="sr-only">
+                  Navigasi halaman langsung hanya tersedia untuk urutan tanggal dibuat
+                  menurun tanpa filter atau pencarian.
+                </span>
+              ) : null}
             </div>
           </form>
 
@@ -279,9 +306,9 @@ export function RecordsPagination({
         </nav>
       </div>
 
-      {error ? (
+      {displayedError ? (
         <p id={errorId} role="alert" className="mt-2 text-meta font-medium text-danger">
-          {error}
+          {displayedError}
         </p>
       ) : null}
     </footer>

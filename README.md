@@ -27,6 +27,12 @@ pending. Everything runs natively without Docker.
 - Dark-only responsive UI with card layouts on small screens and tables on
   larger screens.
 - Reproducible 1.5-million-record generator and k6 load-test scripts.
+- Direct Page Navigation (Tahap 1–3): dense page anchor tables, a standalone
+  CLI builder for the unfiltered default sort, `GET /api/v1/records?page=N` for
+  `limit=20`, `sort=created_at`, `order=desc` without filters, and a direct
+  page number input on Records (Enter submits, Escape resets, no Go button)
+  enabled only for that scope; other contexts keep cursor pagination. See
+  [`docs/page-anchors.md`](docs/page-anchors.md).
 
 ## Architecture
 
@@ -35,7 +41,7 @@ flowchart LR
     Browser["Browser / SPA<br/>React + TypeScript + Vite + Tailwind"]
     API["Go + Gin API<br/>JWT auth, RBAC, validation, pgxpool"]
     DB[("PostgreSQL 16")]
-    CLI["Go CLI<br/>migrate, seed"]
+    CLI["Go CLI<br/>migrate, seed, anchor-builder"]
     K6["k6 load tests"]
 
     Browser -->|"/api/v1, /healthz"| API
@@ -49,8 +55,10 @@ flowchart LR
 - **Production:** `npm run build` produces `frontend/dist`; the Go backend with
   `APP_ENV=production` serves the SPA and API from the same origin, so CORS is
   not needed.
-- **Database:** one shared read-only `records` table and one `users` table.
-  There is no `datasets` table and there are no foreign keys in the MVP design.
+- **Database:** one shared read-only `records` table, one `users` table, and
+  page-anchor metadata tables for Direct Page Navigation. There is no
+  `datasets` table and there are no foreign keys to `records` in the MVP
+  design.
 
 ## Tech Stack
 
@@ -145,6 +153,8 @@ The migration runner applies SQL files in order and records each one in
    `category` + `status` + `amount` sorting.
 4. `004_users_rbac.sql` — `users.role` with default `viewer` and a CHECK
    constraint for `admin`/`operator`/`viewer`.
+5. `005_page_anchors.sql` — dense page anchor tables for Direct Page
+   Navigation (`page_anchor_generations`, `page_anchors`).
 
 ### 4. Seed the record dataset
 
@@ -177,7 +187,26 @@ If `records` already contains data and `--truncate` is not supplied, the seed
 command fails instead of adding duplicate rows. Do not re-seed or truncate a
 shared benchmark database.
 
-### 5. Run the backend (development)
+### 5. Build dense page anchors (Tahap 1–2)
+
+After migrations and seeding, build anchors with the separate CLI. It reads
+`ANCHOR_DATABASE_URL` explicitly (no `.env` loading and no fallback to
+`DATABASE_URL`), writes only anchor tables, scans with keyset (no `OFFSET`),
+and publishes a new generation only after the whole build succeeds:
+
+```bash
+ANCHOR_DATABASE_URL='postgres://dataflow:change-me@127.0.0.1:5432/dataflow_benchmark?sslmode=disable' \
+  go run ./cmd/anchor-builder --database benchmark --limit 20 --sort created_at --order desc
+```
+
+`--database benchmark` requires the connection to point at
+`dataflow_benchmark`; `--database test` requires `dataflow_test`. This step is
+optional for normal cursor-based API/frontend usage, but `page>=2` requests on
+`GET /api/v1/records` require an active generation for the unfiltered default
+sort. Migration, rebuild, active-generation query, scope limits, API behavior,
+and measured results are documented in [`docs/page-anchors.md`](docs/page-anchors.md).
+
+### 6. Run the backend (development)
 
 Still in `backend/`:
 
@@ -195,7 +224,7 @@ At startup the API also starts a background dashboard cache prewarm with a
 20-second timeout. It does not block startup, and shutdown waits for the
 prewarm goroutine to finish before closing the database pool.
 
-### 6. Run the frontend (development)
+### 7. Run the frontend (development)
 
 In a separate terminal, from the repository root (if reusing the terminal from
 step 5, run `cd ..` first):
@@ -209,7 +238,7 @@ npm run dev
 Open `http://localhost:5173`. Vite proxies `/api` and `/healthz` to
 `DEV_PROXY_TARGET` (default `http://127.0.0.1:8080`).
 
-### 7. Production build and one-command runner
+### 8. Production build and one-command runner
 
 Prepare `backend/.env` (step 2), apply migrations (step 3), and install frontend
 dependencies once (`cd frontend && npm ci`). Then, from the repository root, run
@@ -333,6 +362,16 @@ secrets, database URLs, or tokens.
 |---|---|---|
 | `SEED_DATABASE_URL` | required | Explicit PostgreSQL connection string for `cmd/seed`; no fallback to `DATABASE_URL`, and not loaded from `backend/.env` |
 
+### Anchor builder (`ANCHOR_DATABASE_URL`)
+
+| Variable | Default | Notes |
+|---|---|---|
+| `ANCHOR_DATABASE_URL` | required | Explicit PostgreSQL connection string for `cmd/anchor-builder`; no fallback to `DATABASE_URL`, and not loaded from `backend/.env` |
+
+The CLI's required `--database benchmark|test` flag must match
+`current_database()` (`dataflow_benchmark` or `dataflow_test`). Other targets,
+including `dataflow_dev`, are rejected before a generation is created.
+
 ### Integration tests (`TEST_DATABASE_URL`)
 
 | Variable | Default | Notes |
@@ -352,8 +391,9 @@ or benchmark database.
 
 ## API Overview
 
-Base path is `/api/v1`. Successful responses use `{ "data": ... }`, and list
-endpoints add `page: { limit, has_more, next_cursor }`. Errors use:
+Base path is `/api/v1`. Successful responses use `{ "data": ... }`; record
+lists add `page: { limit, has_more_forward, has_more_reverse, next_cursor, prev_cursor }`,
+and user lists add `page: { limit, has_more, next_cursor }`. Errors use:
 
 ```json
 { "error": { "code": "VALIDATION_ERROR", "message": "limit harus 1-100" } }
@@ -366,6 +406,7 @@ endpoints add `page: { limit, has_more, next_cursor }`. Errors use:
 | `POST` | `/api/v1/auth/login` | None | Login and receive a JWT |
 | `GET` | `/api/v1/auth/me` | Bearer, any role | Current user profile and role |
 | `GET` | `/api/v1/records` | Bearer, any role | Paginated, searchable, filterable, sortable records |
+| `GET` | `/api/v1/records/count` | Bearer, any role | Filtered record count (cached 5 minutes per filter context) |
 | `GET` | `/api/v1/dashboard` | Bearer, any role | Summary stats, distributions, and 5 recent records |
 | `GET` | `/api/v1/users` | Bearer, admin | Cursor-paginated user list |
 | `PATCH` | `/api/v1/users/:id/role` | Bearer, admin | Change a user's role |
@@ -374,19 +415,31 @@ endpoints add `page: { limit, has_more, next_cursor }`. Errors use:
 
 | Parameter | Default | Validation / behavior |
 |---|---|---|
-| `limit` | `20` | Integer 1–100 |
-| `cursor` | none | Opaque `next_cursor` from the previous page; maximum 512 bytes |
+| `limit` | `20` | Integer 1–100; must be `20` when `page` is used |
+| `cursor` | none | Opaque `next_cursor` from the previous page; maximum 512 bytes; cannot be combined with `page` |
+| `page` | none | Positive integer direct page; supported only for `limit=20`, `sort=created_at`, `order=desc`, `direction=forward`, no filters/search, and requires an active anchor generation (Tahap 2) |
 | `q` | none | Exact `code` match or case-insensitive `name` substring; trimmed length 3–100 characters |
 | `category` | none | One of `electronics`, `fashion`, `home`, `books`, `sports`, `toys`, `food`, `health` |
 | `status` | none | `active`, `inactive`, or `pending` |
 | `sort` | `created_at` | `created_at` or `amount` |
 | `order` | `desc` | `asc` or `desc` |
+| `direction` | `forward` | `forward` or `reverse`; `reverse` without a cursor reads the last page, and with `cursor=prev_cursor` reads the preceding page |
 
 Cursor version 2 stores a SHA-256 hash of the active `category`, `status`, and
 `q` context as well as the sort/order and position. A cursor is rejected if
 the request changes sort, order, filters, or search text. The frontend resets
-its cursor stack whenever those parameters change. `amount` is returned as a
-decimal string with two fractional digits to preserve `NUMERIC(14,2)` precision.
+its page descriptors whenever those parameters change. Jumping to the last
+page uses `direction=reverse` without a cursor and a limit of
+`count % limit` (or `limit` when evenly divisible), then Previous uses
+`direction=reverse` with `prev_cursor`; no `OFFSET` is used. `amount` is
+returned as a decimal string with two fractional digits to preserve
+`NUMERIC(14,2)` precision. Direct page `page=1` uses the normal keyset path;
+`page>=2` resolves the active page-anchor cursor in one statement and feeds it
+into the same keyset list query. Unsupported combinations or out-of-range
+pages return `400 VALIDATION_ERROR`; missing/invalid anchor snapshots return
+safe `503` codes (`PAGE_GENERATION_UNAVAILABLE`, `PAGE_ANCHOR_NOT_FOUND`,
+`PAGE_ANCHOR_INVALID`, `PAGE_GENERATION_INVALID`). The frontend does not use
+`page` yet and keeps its cursor/reverse flow.
 
 ### Dashboard behavior and caching
 
@@ -519,8 +572,17 @@ plans, and caveats:
 
 - Records are read-only; CRUD, import/export, and per-user ownership are not
   implemented.
-- List responses do not include total counts, and the API avoids `OFFSET` and
-  full `COUNT(*)` per request.
+- Record lists use keyset cursors and avoid `OFFSET`; total pages are fetched
+  separately via `/api/v1/records/count`, cached in memory for 5 minutes per
+  filter context. The Last button jumps directly to the last page through
+  reverse keyset pagination.
+- Direct page `GET /api/v1/records?page=N` is supported only for unfiltered
+  `limit=20`, `sort=created_at`, `order=desc`; filters, other sorts/limits, and
+  `direction=reverse` with `page` are rejected. The Records input for direct
+  page is disabled outside that scope, where cursor pagination remains in use.
+  Dense page anchors are built only by `cmd/anchor-builder`. Anchors are a
+  manual snapshot with no automatic invalidation on record changes (CRUD is not
+  available); changing records requires rebuilding anchors.
 - There is no refresh token or server-side token revocation; JWTs expire after
   `JWT_TTL` (default 1 hour).
 - Production static serving, the one-command `./run.sh` runner, and optional
@@ -538,6 +600,10 @@ plans, and caveats:
 - [`docs/roadmap.md`](docs/roadmap.md) — implementation stages and checklists.
 - [`docs/demo-guide.md`](docs/demo-guide.md) — guided demo flow and
   troubleshooting.
+- [`docs/page-anchors.md`](docs/page-anchors.md) — Direct Page Navigation
+  Tahap 1–3: migration, anchor builder CLI, generations, rebuild, API
+  `?page=N`, frontend input/state, validation/errors, consistency, tests, scope
+  limits, and measured results.
 - [`docs/benchmark-before-index.md`](docs/benchmark-before-index.md),
   [`docs/benchmark-after-index.md`](docs/benchmark-after-index.md), and
   [`docs/benchmark-load.md`](docs/benchmark-load.md) — query and load

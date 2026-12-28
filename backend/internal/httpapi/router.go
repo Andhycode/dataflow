@@ -61,6 +61,12 @@ func NewRouterWithEnv(appEnv, distDir string, db Pinger, authService AuthService
 		listRecordsHandler(recordsService),
 	)
 
+	router.GET("/api/v1/records/count",
+		requireAuth(authService),
+		requireRole(auth.RoleAdmin, auth.RoleOperator, auth.RoleViewer),
+		countRecordsHandler(recordsService),
+	)
+
 	router.GET("/api/v1/dashboard",
 		requireAuth(authService),
 		requireRole(auth.RoleAdmin, auth.RoleOperator, auth.RoleViewer),

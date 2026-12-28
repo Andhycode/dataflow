@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { RecordsFilterPanel } from '../components/records/RecordsFilterPanel';
 import { RecordsPagination } from '../components/records/RecordsPagination';
 import { RecordsTable, RecordsTableSkeleton } from '../components/records/RecordsTable';
@@ -8,7 +9,12 @@ import { CardHeader } from '../components/ui/CardHeader';
 import { EmptyState } from '../components/ui/EmptyState';
 import { ErrorState } from '../components/ui/ErrorState';
 import { PageHeader } from '../components/ui/PageHeader';
-import { useRecordsQuery } from '../hooks/useRecords';
+import {
+  recordsQueryKey,
+  useRecordsCountQuery,
+  useRecordsQuery,
+} from '../hooks/useRecords';
+import { fetchRecords, type RecordsQueryParams } from '../services/records';
 import type {
   RecordCategory,
   RecordStatus,
@@ -18,41 +24,53 @@ import type {
 import { getApiErrorMessage } from '../utils/apiError';
 import {
   getAppliedSearchQuery,
+  getRecordsTotalPages,
   getSearchFeedback,
   RECORDS_PAGE_SIZE,
   SEARCH_DEBOUNCE_MS,
 } from '../utils/records';
+import {
+  buildDirectPageQueryParams,
+  buildRecordsQueryParams,
+  createDirectPageLoader,
+  createInitialPagination,
+  directPage,
+  firstPage,
+  formatPageNumber,
+  isDirectPageContextSupported,
+  lastPage,
+  nextPage,
+  previousPage,
+  resolveActivePagination,
+  resolvePageNavigation,
+} from '../utils/recordsPagination';
 
 const DEFAULT_SORT: RecordsSort = 'created_at';
 const DEFAULT_ORDER: RecordsOrder = 'desc';
 
-interface PaginationState {
-  filterKey: string;
-  /** cursors[index] adalah cursor untuk halaman index + 1. */
-  cursors: Array<string | undefined>;
-  /** Halaman aktif berbasis 1. */
-  pageNumber: number;
-  /** Total halaman hanya diketahui bila halaman terakhir sudah tercapai. */
-  totalPages: number | null;
-}
-
-function createInitialPagination(): PaginationState {
-  return {
-    filterKey: '',
-    cursors: [undefined],
-    pageNumber: 1,
-    totalPages: null,
-  };
-}
-
 export function RecordsPage() {
+  const queryClient = useQueryClient();
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [category, setCategory] = useState<RecordCategory | ''>('');
   const [status, setStatus] = useState<RecordStatus | ''>('');
   const [sort, setSort] = useState<RecordsSort>(DEFAULT_SORT);
   const [order, setOrder] = useState<RecordsOrder>(DEFAULT_ORDER);
-  const [pagination, setPagination] = useState<PaginationState>(createInitialPagination);
+  const [pagination, setPagination] = useState(createInitialPagination);
+  const [directPagePending, setDirectPagePending] = useState(false);
+  const [directPageTarget, setDirectPageTarget] = useState<number | null>(null);
+  const [directPageError, setDirectPageError] = useState<string | null>(null);
+  const [directLoader] = useState(() =>
+    createDirectPageLoader((page, signal) => {
+      const directParams = buildDirectPageQueryParams(page);
+      return queryClient.fetchQuery({
+        queryKey: recordsQueryKey(directParams),
+        queryFn: () => fetchRecords(directParams, signal),
+        retry: false,
+        staleTime: 0,
+      });
+    }),
+  );
   const debouncedSearchRef = useRef('');
 
   useEffect(() => {
@@ -69,11 +87,21 @@ export function RecordsPage() {
       if (
         getAppliedSearchQuery(previousSearch) !== getAppliedSearchQuery(nextSearch)
       ) {
+        directLoader.cancel();
+        setDirectPagePending(false);
+        setDirectPageTarget(null);
+        setDirectPageError(null);
         setPagination(createInitialPagination());
       }
     }, SEARCH_DEBOUNCE_MS);
     return () => window.clearTimeout(timeoutId);
-  }, [searchInput]);
+  }, [searchInput, directLoader]);
+
+  useEffect(() => {
+    return () => {
+      directLoader.dispose();
+    };
+  }, [directLoader]);
 
   const appliedQuery = getAppliedSearchQuery(debouncedSearch);
   const searchFeedback = getSearchFeedback(searchInput);
@@ -86,42 +114,91 @@ export function RecordsPage() {
 
   // Nilai turunan memakai halaman pertama bila konteks filter berubah, sehingga
   // request tidak pernah memakai cursor dari konteks filter sebelumnya.
-  const activePagination =
-    pagination.filterKey === filterKey ? pagination : createInitialPagination();
+  const activePagination = resolveActivePagination(pagination, filterKey);
   const pageNumber = activePagination.pageNumber;
-  const activeCursors = activePagination.cursors;
-  const cursor = activeCursors[pageNumber - 1];
-  const maxVisitedPage = activeCursors.length;
-
-  const queryParams = useMemo(
-    () => ({
+  const activePageRequest = activePagination.pages[pageNumber] ?? {
+    direction: 'forward' as const,
+    limit: RECORDS_PAGE_SIZE,
+  };
+  const activePageLimit = activePageRequest.limit;
+  const activePageDirection = activePageRequest.direction;
+  const activePageCursor = activePageRequest.cursor;
+  const activePage = activePageRequest.page;
+  const isDirectPageSupported =
+    searchInput.trim() === '' &&
+    isDirectPageContextSupported({
       limit: RECORDS_PAGE_SIZE,
-      cursor,
+      sort,
+      order,
+      category,
+      status,
+      query: appliedQuery,
+    });
+
+  const queryParams = useMemo<RecordsQueryParams>(
+    () =>
+      buildRecordsQueryParams(
+        {
+          direction: activePageDirection,
+          cursor: activePageCursor,
+          page: activePage,
+          limit: activePageLimit,
+        },
+        { sort, order, category, status, query: appliedQuery },
+      ),
+    [
+      activePageLimit,
+      activePageDirection,
+      activePageCursor,
+      activePage,
+      sort,
+      order,
+      category,
+      status,
+      appliedQuery,
+    ],
+  );
+
+  const countParams = useMemo(
+    () => ({
       category: category === '' ? undefined : category,
       status: status === '' ? undefined : status,
       q: appliedQuery === '' ? undefined : appliedQuery,
-      sort,
-      order,
     }),
-    [cursor, category, status, appliedQuery, sort, order],
+    [category, status, appliedQuery],
   );
 
   const { data, error, isPending, isError, isFetching, refetch } = useRecordsQuery(queryParams);
+  const { data: countData } = useRecordsCountQuery(countParams);
 
   const hasActiveFilters =
     searchInput.trim() !== '' || category !== '' || status !== '';
   const hasAppliedFilters = appliedQuery !== '' || category !== '' || status !== '';
 
-  const canGoNext = Boolean(data?.page.has_more && data.page.next_cursor);
+  // Total halaman dihitung dari count endpoint yang sudah di-cache backend;
+  // fallback ke halaman terakhir hanya bila count belum/tidak tersedia.
+  const countTotalPages = countData ? getRecordsTotalPages(countData.count) : null;
+  const responseTotalPages = data && !data.page.has_more_forward ? pageNumber : null;
+  const totalPages = countTotalPages ?? activePagination.totalPages ?? responseTotalPages;
+
+  const canGoNext = Boolean(
+    data?.page.has_more_forward &&
+      data.page.next_cursor &&
+      (totalPages === null || pageNumber < totalPages),
+  );
   const canGoPrevious = pageNumber > 1;
+  const isPaginationBusy = isFetching || directPagePending;
+  const isLoadingPage = (isFetching && !isPending) || directPagePending;
 
-  // Total hanya dapat dipastikan setelah respons terakhir (has_more=false)
-  // tercapai. Tanpa dukungan count di backend, halaman sebelumnya tidak boleh
-  // menebak total.
-  const responseTotalPages = data && !data.page.has_more ? pageNumber : null;
-  const totalPages = activePagination.totalPages ?? responseTotalPages;
+  function cancelDirectPageRequest() {
+    directLoader.cancel();
+    setDirectPagePending(false);
+    setDirectPageTarget(null);
+    setDirectPageError(null);
+  }
 
-  function resetCursorHistory() {
+  function resetPaginationForContextChange() {
+    cancelDirectPageRequest();
     setPagination(createInitialPagination());
   }
 
@@ -131,138 +208,130 @@ export function RecordsPage() {
     setDebouncedSearch('');
     setCategory('');
     setStatus('');
-    resetCursorHistory();
+    resetPaginationForContextChange();
   }
 
   function handleCategoryChange(value: RecordCategory | '') {
     setCategory(value);
-    resetCursorHistory();
+    resetPaginationForContextChange();
   }
 
   function handleStatusChange(value: RecordStatus | '') {
     setStatus(value);
-    resetCursorHistory();
+    resetPaginationForContextChange();
   }
 
   function handleSortChange(value: RecordsSort) {
     setSort(value);
-    resetCursorHistory();
+    resetPaginationForContextChange();
   }
 
   function handleOrderChange(value: RecordsOrder) {
     setOrder(value);
-    resetCursorHistory();
+    resetPaginationForContextChange();
   }
 
   function handleNextPage() {
     const nextCursor = data?.page.next_cursor;
-    if (isFetching || !data?.page.has_more || !nextCursor) {
+    if (
+      isPaginationBusy ||
+      directLoader.isPending() ||
+      !data?.page.has_more_forward ||
+      !nextCursor ||
+      (totalPages !== null && pageNumber >= totalPages)
+    ) {
       return;
     }
-    setPagination((previous) => {
-      const current =
-        previous.filterKey === filterKey ? previous : createInitialPagination();
-      const currentPage = current.pageNumber;
-      const cursors = [...current.cursors];
-      cursors[currentPage] = nextCursor;
-      return {
-        ...current,
-        filterKey,
-        cursors,
-        pageNumber: currentPage + 1,
-      };
-    });
+    setDirectPageError(null);
+    setPagination((previous) => nextPage(previous, filterKey, nextCursor, totalPages));
   }
 
   function handlePreviousPage() {
-    if (isFetching || pageNumber <= 1) {
+    if (isPaginationBusy || directLoader.isPending() || pageNumber <= 1) {
       return;
     }
-    setPagination((previous) => {
-      const current =
-        previous.filterKey === filterKey ? previous : createInitialPagination();
-      return {
-        ...current,
-        filterKey,
-        pageNumber: Math.max(1, current.pageNumber - 1),
-        totalPages: current.totalPages ?? totalPages,
-      };
-    });
+    setDirectPageError(null);
+    const prevCursor = data?.page.prev_cursor;
+    setPagination((previous) =>
+      previousPage(previous, filterKey, prevCursor, totalPages),
+    );
   }
 
   function handleFirstPage() {
-    if (isFetching || pageNumber <= 1) {
+    if (isPaginationBusy || directLoader.isPending() || pageNumber <= 1) {
       return;
     }
-    setPagination((previous) => {
-      const current =
-        previous.filterKey === filterKey ? previous : createInitialPagination();
-      return {
-        ...current,
-        filterKey,
-        pageNumber: 1,
-        totalPages: current.totalPages ?? totalPages,
-      };
-    });
+    setDirectPageError(null);
+    setPagination((previous) => firstPage(previous, filterKey, totalPages));
   }
 
   function handleLastPage() {
-    if (isFetching || totalPages === null || pageNumber >= totalPages) {
+    if (
+      isPaginationBusy ||
+      directLoader.isPending() ||
+      totalPages === null ||
+      pageNumber >= totalPages ||
+      !countData
+    ) {
       return;
     }
-    if (activeCursors.length < totalPages) {
-      return;
-    }
-    setPagination((previous) => {
-      const current =
-        previous.filterKey === filterKey ? previous : createInitialPagination();
-      return {
-        ...current,
-        filterKey,
-        pageNumber: totalPages,
-        totalPages,
-      };
+    setDirectPageError(null);
+    setPagination((previous) =>
+      lastPage(previous, filterKey, totalPages, countData.count),
+    );
+  }
+
+  function startDirectPageNavigation(targetPage: number) {
+    setDirectPageTarget(targetPage);
+    setDirectPagePending(true);
+    setDirectPageError(null);
+
+    void directLoader.load(targetPage).then((result) => {
+      if (result.status === 'superseded') {
+        return;
+      }
+      setDirectPagePending(false);
+      setDirectPageTarget(null);
+      if (result.status === 'failure') {
+        setDirectPageError(getApiErrorMessage(result.error));
+        return;
+      }
+      setPagination((previous) =>
+        directPage(previous, filterKey, targetPage, totalPages),
+      );
     });
   }
 
   function handlePageSubmit(target: number): string | null {
-    if (!Number.isInteger(target) || target < 1) {
-      return 'Masukkan nomor halaman berupa angka bulat minimal 1.';
+    if (!isDirectPageSupported) {
+      return 'Navigasi halaman langsung hanya tersedia untuk urutan tanggal dibuat menurun tanpa filter atau pencarian.';
     }
-    if (isFetching) {
+    if (isPaginationBusy || directLoader.isPending()) {
       return 'Halaman sedang dimuat. Coba lagi setelah selesai.';
     }
-    if (totalPages !== null && target > totalPages) {
-      return `Nomor halaman harus antara 1 dan ${totalPages}.`;
-    }
-    if (target === pageNumber) {
-      return null;
-    }
-    if (target <= maxVisitedPage) {
-      setPagination((previous) => {
-        const current =
-          previous.filterKey === filterKey ? previous : createInitialPagination();
-        return {
-          ...current,
-          filterKey,
-          pageNumber: target,
-          totalPages: current.totalPages ?? totalPages,
-        };
-      });
-      return null;
-    }
-    if (
-      target === maxVisitedPage + 1 &&
-      pageNumber === maxVisitedPage &&
-      canGoNext
-    ) {
-      handleNextPage();
-      return null;
+    if (!Number.isSafeInteger(target) || target < 1) {
+      return 'Masukkan nomor halaman berupa angka bulat minimal 1.';
     }
     if (totalPages === null) {
-      return `Halaman ${target} belum dapat diakses langsung. Gunakan tombol Berikutnya untuk maju.`;
+      return 'Total halaman belum tersedia. Coba lagi setelah data dimuat.';
     }
-    return `Nomor halaman harus antara 1 dan ${totalPages}.`;
+    if (target > totalPages) {
+      return `Nomor halaman harus antara 1 dan ${formatPageNumber(totalPages)}.`;
+    }
+
+    const decision = resolvePageNavigation(pageNumber, target);
+    if (decision.type === 'noop') {
+      setDirectPageError(null);
+      return null;
+    }
+    if (decision.type === 'first') {
+      setDirectPageError(null);
+      setPagination((previous) => firstPage(previous, filterKey, totalPages));
+      return null;
+    }
+
+    startDirectPageNavigation(decision.page);
+    return null;
   }
 
   const recordCount = data?.data.length ?? 0;
@@ -271,8 +340,8 @@ export function RecordsPage() {
     summaryText = 'Data records gagal dimuat.';
   } else if (data) {
     summaryText = `Menampilkan ${recordCount} record di halaman ${pageNumber} · ${
-      data.page.has_more ? 'masih ada data berikutnya' : 'halaman terakhir'
-    }${isFetching && !isPending ? ' · memperbarui...' : ''}`;
+      data.page.has_more_forward ? 'masih ada data berikutnya' : 'halaman terakhir'
+    }${isLoadingPage ? ' · memperbarui...' : ''}`;
   }
 
   return (
@@ -302,7 +371,7 @@ export function RecordsPage() {
       <Card
         as="section"
         aria-labelledby="records-list-title"
-        aria-busy={isFetching && !isPending}
+        aria-busy={(isFetching && !isPending) || directPagePending}
         className="min-w-0 overflow-hidden"
       >
         <CardHeader
@@ -365,8 +434,12 @@ export function RecordsPage() {
           totalPages={totalPages}
           hasPrevious={canGoPrevious}
           hasNext={canGoNext}
-          disabled={isFetching}
-          isLoadingPage={isFetching && !isPending}
+          disabled={isPaginationBusy}
+          isLoadingPage={isLoadingPage}
+          directPageEnabled={isDirectPageSupported}
+          pendingPage={directPageTarget}
+          pageError={directPageError}
+          onPageErrorDismiss={() => setDirectPageError(null)}
           onFirst={handleFirstPage}
           onPrevious={handlePreviousPage}
           onNext={handleNextPage}

@@ -21,7 +21,7 @@ terkait.
 | Search | Kode exact (`code = q`) atau substring case-insensitive pada `name` via `pg_trgm` GIN | Mendukung pencarian kode dan potongan nama; ekstensi tersedia di environment |
 | Filter | `category`, `status` | Cukup untuk kebutuhan MVP dan jumlah indeks tetap terkendali |
 | Sort | `created_at` (default), `amount`; arah `asc`/`desc` | Dua pola urutan utama dengan indeks yang jelas |
-| Pagination | Keyset/cursor, `limit` maks 100, tanpa total count | Stabil dan cepat di halaman dalam; menghindari `OFFSET` dan `COUNT(*)` penuh |
+| Pagination | Keyset/cursor, `limit` maks 100; total via `GET /api/v1/records/count` ter-cache 5 menit | Stabil dan cepat di halaman dalam; menghindari `OFFSET` dan `COUNT(*)` per request list |
 | Generator | Command Go streaming + `pgx.CopyFrom` per batch | Memori tetap kecil; `COPY` jauh lebih cepat dari insert per baris |
 | Frontend produksi | Build statis disajikan backend Go (same-origin) | Satu proses native, tanpa CORS; dev memakai proxy Vite |
 | Token di frontend | Disimpan di `sessionStorage` | Bertahan saat reload tab; trade-off XSS dicatat, bukan cookie/CSRF di MVP |
@@ -163,13 +163,15 @@ Query parameter:
 
 | Parameter | Tipe | Default | Validasi |
 |-----------|------|---------|----------|
-| `limit` | int | `20` | 1–100 |
-| `cursor` | string | – | Cursor opaque dari respons sebelumnya; maks 512 byte |
+| `limit` | int | `20` | 1–100; wajib `20` saat memakai `page` |
+| `cursor` | string | – | Cursor opaque dari respons sebelumnya; maks 512 byte; tidak boleh digabung dengan `page` |
+| `page` | int | – | Integer positif murni; hanya untuk `limit=20`, `sort=created_at`, `order=desc`, `direction=forward`, tanpa `category`/`status`/`q`, dan membutuhkan anchor generation `active` (Direct Page Navigation Tahap 2–3) |
 | `q` | string | – | Kode persis atau substring `name`; setelah trim 3–100 karakter |
 | `category` | string | – | Salah satu dari 8 kategori valid |
 | `status` | string | – | `active`, `inactive`, `pending` |
 | `sort` | string | `created_at` | `created_at` atau `amount` |
 | `order` | string | `desc` | `asc` atau `desc` |
+| `direction` | string | `forward` | `forward` atau `reverse`; `reverse` tanpa cursor mengambil halaman terakhir, dengan `cursor=prev_cursor` mengambil halaman sebelumnya |
 
 Catatan:
 - `q` minimal 3 karakter agar pencarian substring nama memakai indeks trigram
@@ -181,6 +183,15 @@ Catatan:
   `cursor`. Server menolak cursor yang `sort`/`order`-nya tidak cocok dengan
   parameter request atau hash konteks `category`/`status`/`q`-nya berbeda.
 - Nilai `category` dan `status` adalah whitelist tetap (lihat bagian 3).
+- `page=1` memakai keyset normal; `page>=2` me-resolve cursor anchor dari
+  generation `active` (satu statement generation + anchor) lalu memakai query
+  keyset yang sama. `page` di luar scope atau melewati total halaman ditolak
+  `400 VALIDATION_ERROR`; snapshot anchor tidak tersedia/rusak ditolak `503`
+  dengan kode aman (`PAGE_GENERATION_UNAVAILABLE`, `PAGE_ANCHOR_NOT_FOUND`,
+  `PAGE_ANCHOR_INVALID`, `PAGE_GENERATION_INVALID`). Tidak ada fallback ke
+  `OFFSET` atau cursor. Sejak Tahap 3 frontend memakai `page` hanya untuk scope
+  tersebut lewat input nomor halaman; di luar scope input disabled dan request
+  tetap memakai cursor.
 
 Respons `200`:
 ```json
@@ -198,16 +209,21 @@ Respons `200`:
   ],
   "page": {
     "limit": 20,
-    "has_more": true,
-    "next_cursor": "<base64url>"
+    "has_more_forward": true,
+    "has_more_reverse": false,
+    "next_cursor": "<base64url>",
+    "prev_cursor": ""
   }
 }
 ```
 - `amount` dikirim sebagai string desimal 2 angka di belakang koma agar
   presisi `NUMERIC(14,2)` tidak hilang di JSON/JavaScript.
-- Tidak ada `total`/`total_pages`. Frontend menampilkan tombol
-  berikutnya/sebelumnya; untuk kembali, frontend menyimpan stack cursor
-  sebelumnya di memori.
+- Tidak ada `total`/`total_pages` di respons list. Frontend mengambil total
+  lewat `GET /api/v1/records/count` (cache 5 menit) untuk menghitung
+  `totalPages`; tombol **Terakhir** langsung mengambil halaman terakhir dengan
+  `direction=reverse` tanpa cursor dan `limit = count % limit` (atau `limit`
+  bila habis dibagi), lalu **Sebelumnya** memakai `prev_cursor` dengan mode
+  reverse. Tidak ada `OFFSET`.
 
 #### `GET /api/v1/dashboard`
 Header `Authorization: Bearer <token>`; semua role (`admin`, `operator`,
@@ -301,6 +317,9 @@ sebelum seed dijalankan:
 - `004_users_rbac.sql`: kolom `users.role` dengan default `viewer` dan CHECK
   `admin`/`operator`/`viewer` (ditambahkan Stage 14; user lama menjadi
   `viewer`).
+- `005_page_anchors.sql`: `page_anchor_generations` dan `page_anchors` untuk
+  dense page anchors Direct Page Navigation Tahap 1–2 (dikonsumsi frontend
+  Tahap 3).
 
 ### Relasi
 ```text
@@ -461,8 +480,9 @@ Direncanakan sebagai command Go `backend/cmd/seed` memakai `pgx` + `CopyFrom`
 ### Alur Pemuatan Aktual
 1. Terapkan seluruh migrasi dengan `go run ./cmd/migrate`: `001_init.sql`,
    `002_records_indexes.sql`,
-   `003_records_category_status_amount_index.sql`, dan
-   `004_users_rbac.sql`. Semua indeks `records` sudah terbentuk pada tahap ini.
+   `003_records_category_status_amount_index.sql`, `004_users_rbac.sql`, dan
+   `005_page_anchors.sql`. Semua indeks `records` sudah terbentuk pada tahap
+   ini.
 2. Jalankan generator dengan `SEED_DATABASE_URL` eksplisit:
    - periksa tabel, kolom, dan constraint `records`;
    - jika `--truncate` diberikan (wajib `--confirm-truncate`), jalankan
@@ -507,6 +527,13 @@ diimplementasikan menerapkan semua migrasi lebih dulu; jangan mengasumsikan
 - Ambil `limit + 1` baris; bila hasil > `limit`, ada halaman berikutnya.
   Kembalikan `limit` baris pertama dan buat `next_cursor` dari baris terakhir
   yang dikembalikan.
+- Mode `direction=reverse` membalik arah `ORDER BY` dan predikat keyset untuk
+  membaca dari ujung akhir urutan (tanpa cursor) atau ke belakang dari
+  `prev_cursor`, lalu service membalik baris agar tampilan tetap forward
+  sesuai `sort`/`order`. `has_more_forward`/`has_more_reverse`,
+  `next_cursor`, dan `prev_cursor` dihitung dari hasil ini. Halaman terakhir
+  dapat diambil langsung dengan `direction=reverse` tanpa cursor dan
+  `limit = count % limit` (atau `limit`), tanpa `OFFSET`.
 - Predikat cursor memakai row comparison agar cocok dengan indeks komposit:
   - DESC: `(created_at, id) < ($nilai, $id)`
   - ASC: `(created_at, id) > ($nilai, $id)`
@@ -585,8 +612,11 @@ LIMIT $5;  -- limit + 1
 ### 6.4 Tanpa Count per Request
 - `COUNT(*)` pada 1,5 juta baris (apalagi dengan filter/search) adalah scan
   yang tidak perlu untuk setiap request.
-- Respons hanya berisi `has_more` dan `next_cursor`. Bila produk nanti wajib
-  menampilkan total, sediakan endpoint/cache terpisah dan ukur dulu.
+- Respons list hanya berisi `has_more_forward`/`has_more_reverse`,
+  `next_cursor`, dan `prev_cursor`; tidak ada `COUNT(*)` per request list.
+  Total untuk UI diambil lewat endpoint terpisah `GET /api/v1/records/count`
+  yang di-cache in-memory 5 menit per konteks filter. Ukur ulang bila pola
+  query berubah.
 
 ### 6.5 Pool, Timeout, dan Sumber Daya
 - `pgxpool`: `MaxConns=5` (dibatasi maksimal 5), `MinConns=1`,
@@ -654,6 +684,6 @@ Wajib diuji pada data 1,5 juta sebelum menyimpulkan performa:
 - Record CRUD/import CSV, export.
 - Indeks tambahan untuk kombinasi `sort=amount` + filter/search di luar
   `category` + `status` + `amount` (menunggu kebutuhan dan hasil ukur baru).
-- Total count / cached count.
+- Total count real-time tanpa cache (count endpoint ter-cache 5 menit sudah tersedia).
 - Kompresi gzip dan virtualisasi baris frontend (jika payload/DOM terbukti
   berat).

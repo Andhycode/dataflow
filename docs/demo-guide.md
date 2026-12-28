@@ -213,18 +213,28 @@ satu jendela menit sebelum mencoba lagi.
 3. Coba juga sorting berdasarkan `Tanggal dibuat`
 
 ### F. Pagination (Cursor)
-1. Klik "Berikutnya" untuk melihat halaman berikutnya; setelah halaman
-   terakhir tercapai, total halaman ditampilkan (sebelumnya `/ ?`).
-2. Klik "Sebelumnya" atau "Pertama" untuk kembali ke halaman yang sudah
-   pernah dikunjungi; "Terakhir" aktif setelah total halaman diketahui.
-3. Petakan nomor halaman di input `Halaman [n] / total` lalu tekan Enter untuk
-   membuka halaman yang sudah pernah dikunjungi atau halaman berikutnya dari
-   halaman aktif; nomor di luar jangkauan ditolak dengan pesan validasi.
-4. Pagination memakai keyset cursor: respons API memberi `page.next_cursor`
-   dan `page.has_more`; halaman berikutnya memakai parameter `cursor` dari
-   `next_cursor`. Tidak ada OFFSET/COUNT; lompatan ke halaman yang belum
-   dikunjungi dan total awal membutuhkan dukungan backend.
-5. Ubah filter atau search/sort/order — pagination otomatis reset ke halaman pertama
+1. Saat `/records` dibuka, frontend otomatis memanggil
+   `GET /api/v1/records/count` dengan filter/search aktif; total halaman
+   ditampilkan sebagai `/ N` dan tombol "Terakhir" aktif selama total diketahui.
+   Bila count gagal, total ditampilkan `/ ?` dan "Terakhir" nonaktif.
+2. Klik "Berikutnya" untuk melihat halaman berikutnya; "Sebelumnya" atau
+   "Pertama" kembali ke halaman sebelumnya/pertama. Tombol "Terakhir"
+   langsung membuka halaman terakhir memakai `direction=reverse` tanpa cursor
+   dan limit sisa (`count % limit`, atau `limit` bila habis dibagi).
+3. Dari halaman terakhir, "Sebelumnya" memakai `page.prev_cursor` dengan mode
+   reverse untuk membuka halaman sebelumnya tanpa iterasi; "Berikutnya"
+   nonaktif di halaman terakhir.
+4. Petakan nomor halaman di input `Halaman [n] / total` lalu tekan Enter untuk
+   membuka halaman yang sudah pernah dikunjungi/diketahui atau halaman
+   berikutnya dari halaman aktif; nomor di luar jangkauan ditolak dengan pesan
+   validasi.
+5. Pagination memakai keyset cursor: respons API memberi
+   `page.has_more_forward`, `page.has_more_reverse`, `page.next_cursor`, dan
+   `page.prev_cursor`; total halaman berasal dari endpoint count terpisah yang
+   di-cache backend 5 menit per filter. Tidak ada OFFSET.
+6. Ubah filter atau search/sort/order — pagination otomatis reset ke halaman
+   pertama dan count diminta ulang untuk konteks filter baru; tombol
+   "Terakhir" tetap mengikuti filter/search/sort/order yang baru.
 
 ### G. RBAC & Manajemen Pengguna (Admin)
 1. Menyiapkan admin pertama tanpa akun default:
@@ -265,6 +275,7 @@ satu jendela menit sebelum mencoba lagi.
 | `/api/v1/auth/login` | POST | Masuk, terima JWT | Tidak |
 | `/api/v1/auth/me` | GET | Profil sesi saat ini (termasuk role) | Bearer token |
 | `/api/v1/records` | GET | Daftar record (pagination cursor) | Bearer token (semua role) |
+| `/api/v1/records/count` | GET | Jumlah record sesuai filter/search (cache 5 menit) | Bearer token (semua role) |
 | `/api/v1/dashboard` | GET | Ringkasan dashboard (summary, distribusi, 5 record terbaru) | Bearer token (semua role) |
 | `/api/v1/users` | GET | Daftar user (cursor pagination, limit 1–100) | Bearer token admin |
 | `/api/v1/users/:id/role` | PATCH | Ubah role user (`admin`/`operator`/`viewer`) | Bearer token admin |
@@ -277,8 +288,13 @@ Parameter `/api/v1/records`:
 - `q` — kode exact atau substring nama, case-insensitive (3–100 karakter)
 - `sort` — `created_at` atau `amount`
 - `order` — `asc` atau `desc`
+- `direction` — `forward` (default) atau `reverse`; `reverse` tanpa cursor
+  untuk halaman terakhir, dengan `cursor` dari `prev_cursor` untuk halaman
+  sebelumnya
 
-Respons berupa `{ data, page: { limit, has_more, next_cursor }}` tanpa total count.
+Respons berupa `{ data, page: { limit, has_more_forward, has_more_reverse, next_cursor, prev_cursor }}`.
+Parameter `/api/v1/records/count`: `category`, `status`, `q` (tanpa
+`limit`/`cursor`/`sort`/`order`); respons `{ count }`.
 
 ## 4. Menunjukkan Pagination pada 1,5 Juta Data
 
@@ -301,12 +317,16 @@ tanpa izin.
 2. Buka halaman `/records` setelah login
 3. Klik "Berikutnya" berulang kali — setiap halaman memakai `cursor` dari
    `page.next_cursor` dan memuat cepat (keyset pagination)
-4. Perhatikan `page.has_more` tetap `true` hingga halaman terakhir; total
-   halaman belum diketahui (`/ ?`) sampai halaman terakhir tercapai dan tidak
-   ada `COUNT(*)` pada tabel besar
-5. Coba kombinasi filter + sorting — respons tetap cepat berkat indeks komposit
-6. Perhatikan bahwa tidak ada `OFFSET`/`COUNT(*)` pada request list; perubahan
-   filter/search/sort/order memakai cursor baru dan reset pagination
+4. Perhatikan `page.has_more_forward` tetap `true` hingga halaman terakhir,
+   sementara total halaman berasal dari endpoint count ter-cache (bukan
+   `COUNT(*)` per request list)
+5. Klik "Terakhir" untuk melompat langsung ke halaman terakhir (mis. halaman
+   75.000) tanpa iterasi; halaman terakhir memakai mode reverse keyset tanpa
+   cursor, lalu "Sebelumnya" memakai `prev_cursor`
+6. Coba kombinasi filter + sorting — respons tetap cepat berkat indeks komposit,
+   dan "Terakhir" mempertahankan filter/search/sort/order aktif
+7. Perhatikan bahwa tidak ada `OFFSET`/`COUNT(*)` pada request list; perubahan
+   filter/search/sort/order memakai descriptor halaman baru dan reset pagination
 
 ## 5. Menunjukkan Hasil Performa
 

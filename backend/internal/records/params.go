@@ -33,6 +33,14 @@ const (
 	OrderDesc Order = "desc"
 )
 
+// Direction adalah arah traversal keyset pagination.
+type Direction string
+
+const (
+	DirectionForward Direction = "forward"
+	DirectionReverse Direction = "reverse"
+)
+
 var validCategories = map[string]struct{}{
 	"electronics": {},
 	"fashion":     {},
@@ -52,13 +60,15 @@ var validStatuses = map[string]struct{}{
 
 // ListParams adalah parameter list records yang sudah tervalidasi.
 type ListParams struct {
-	Limit    int
-	Cursor   *Cursor
-	Query    string
-	Category string
-	Status   string
-	Sort     Sort
-	Order    Order
+	Limit     int
+	Cursor    *Cursor
+	Page      *int
+	Query     string
+	Category  string
+	Status    string
+	Sort      Sort
+	Order     Order
+	Direction Direction
 }
 
 // ValidationError menandai input request yang tidak valid. Pesan di dalamnya
@@ -75,7 +85,7 @@ func (e *ValidationError) Error() string {
 func ParseParams(values url.Values) (ListParams, error) {
 	for key, list := range values {
 		switch key {
-		case "limit", "cursor", "category", "status", "q", "sort", "order":
+		case "limit", "cursor", "page", "category", "status", "q", "sort", "order", "direction":
 		default:
 			return ListParams{}, validationError(fmt.Sprintf("parameter %q tidak dikenal", key))
 		}
@@ -85,9 +95,10 @@ func ParseParams(values url.Values) (ListParams, error) {
 	}
 
 	params := ListParams{
-		Limit: DefaultLimit,
-		Sort:  SortCreatedAt,
-		Order: OrderDesc,
+		Limit:     DefaultLimit,
+		Sort:      SortCreatedAt,
+		Order:     OrderDesc,
+		Direction: DirectionForward,
 	}
 
 	if raw := strings.TrimSpace(values.Get("limit")); raw != "" {
@@ -139,6 +150,25 @@ func ParseParams(values url.Values) (ListParams, error) {
 		params.Order = order
 	}
 
+	if raw := values.Get("direction"); raw != "" {
+		direction := Direction(raw)
+		if !validDirection(direction) {
+			return ListParams{}, validationError("direction tidak valid")
+		}
+		params.Direction = direction
+	}
+
+	if rawPage, ok := values["page"]; ok {
+		page, err := parsePageValue(rawPage[0])
+		if err != nil {
+			return ListParams{}, err
+		}
+		if _, hasCursor := values["cursor"]; hasCursor {
+			return ListParams{}, validationError("page tidak boleh digunakan bersamaan dengan cursor")
+		}
+		params.Page = &page
+	}
+
 	if raw := values.Get("cursor"); raw != "" {
 		contextHash, err := FilterContextHash(params.Category, params.Status, params.Query)
 		if err != nil {
@@ -151,7 +181,42 @@ func ParseParams(values url.Values) (ListParams, error) {
 		params.Cursor = &cursor
 	}
 
+	if params.Page != nil {
+		if err := validateDirectPageContext(params); err != nil {
+			return ListParams{}, err
+		}
+	}
+
 	return params, nil
+}
+
+func parsePageValue(raw string) (int, error) {
+	if raw == "" {
+		return 0, validationError("page harus bilangan bulat positif")
+	}
+	for i := 0; i < len(raw); i++ {
+		if raw[i] < '0' || raw[i] > '9' {
+			return 0, validationError("page harus bilangan bulat positif")
+		}
+	}
+	page, err := strconv.ParseInt(raw, 10, 32)
+	if err != nil || page < 1 {
+		return 0, validationError("page harus bilangan bulat positif")
+	}
+	return int(page), nil
+}
+
+func validateDirectPageContext(params ListParams) error {
+	if params.Limit != DefaultLimit ||
+		params.Sort != SortCreatedAt ||
+		params.Order != OrderDesc ||
+		params.Category != "" ||
+		params.Status != "" ||
+		params.Query != "" ||
+		(params.Direction != "" && params.Direction != DirectionForward) {
+		return validationError("page hanya didukung untuk limit=20, sort=created_at, order=desc, arah forward, tanpa category, status, atau q")
+	}
+	return nil
 }
 
 // Validate memeriksa ulang params, termasuk saat Service dipanggil langsung.
@@ -164,6 +229,12 @@ func (p ListParams) Validate() error {
 	}
 	if !validOrder(p.Order) {
 		return validationError("order tidak valid")
+	}
+	if p.Direction == "" {
+		p.Direction = DirectionForward
+	}
+	if !validDirection(p.Direction) {
+		return validationError("direction tidak valid")
 	}
 	if p.Category != "" {
 		if _, ok := validCategories[p.Category]; !ok {
@@ -179,6 +250,17 @@ func (p ListParams) Validate() error {
 		length := utf8.RuneCountInString(p.Query)
 		if length < MinQueryRunes || length > MaxQueryRunes {
 			return validationError("q harus 3-100 karakter")
+		}
+	}
+	if p.Page != nil {
+		if *p.Page < 1 {
+			return validationError("page harus bilangan bulat positif")
+		}
+		if p.Cursor != nil {
+			return validationError("page tidak boleh digunakan bersamaan dengan cursor")
+		}
+		if err := validateDirectPageContext(p); err != nil {
+			return err
 		}
 	}
 	if p.Cursor != nil {
@@ -207,6 +289,49 @@ func validOrder(order Order) bool {
 	return order == OrderAsc || order == OrderDesc
 }
 
+func validDirection(direction Direction) bool {
+	return direction == DirectionForward || direction == DirectionReverse
+}
+
+// ParseCountParams memvalidasi query string untuk count endpoint.
+func ParseCountParams(values url.Values) (CountParams, error) {
+	params := CountParams{}
+
+	if raw := values.Get("category"); raw != "" {
+		if _, ok := validCategories[raw]; !ok {
+			return CountParams{}, validationError("category tidak valid")
+		}
+		params.Category = raw
+	}
+
+	if raw := values.Get("status"); raw != "" {
+		if _, ok := validStatuses[raw]; !ok {
+			return CountParams{}, validationError("status tidak valid")
+		}
+		params.Status = raw
+	}
+
+	if raw := values.Get("q"); raw != "" {
+		query := strings.TrimSpace(raw)
+		if query != "" {
+			length := utf8.RuneCountInString(query)
+			if length < MinQueryRunes || length > MaxQueryRunes {
+				return CountParams{}, validationError("q harus 3-100 karakter")
+			}
+			params.Query = query
+		}
+	}
+
+	return params, nil
+}
+
 func validationError(message string) error {
 	return &ValidationError{Message: message}
+}
+
+// CountParams adalah parameter untuk count endpoint.
+type CountParams struct {
+	Category string
+	Status   string
+	Query    string
 }

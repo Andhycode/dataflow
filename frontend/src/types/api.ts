@@ -79,6 +79,8 @@ export type RecordsSort = 'created_at' | 'amount';
 
 export type RecordsOrder = 'asc' | 'desc';
 
+export type RecordsDirection = 'forward' | 'reverse';
+
 export interface RecordItem {
   id: number;
   code: string;
@@ -91,13 +93,19 @@ export interface RecordItem {
 
 export interface RecordsPageInfo {
   limit: number;
-  has_more: boolean;
+  has_more_forward: boolean;
+  has_more_reverse: boolean;
   next_cursor: string;
+  prev_cursor: string;
 }
 
 export interface RecordsResponse {
   data: RecordItem[];
   page: RecordsPageInfo;
+}
+
+export interface RecordsCountResponse {
+  count: number;
 }
 
 export interface DashboardSummary {

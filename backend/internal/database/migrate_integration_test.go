@@ -47,7 +47,7 @@ func TestMigrateIntegration(t *testing.T) {
 		t.Fatalf("Migrate() kedua (idempoten) error = %v", err)
 	}
 
-	for _, table := range []string{"users", "records", "schema_migrations"} {
+	for _, table := range []string{"users", "records", "schema_migrations", "page_anchor_generations", "page_anchors"} {
 		var exists bool
 		if err := pool.QueryRow(ctx,
 			`SELECT to_regclass($1) IS NOT NULL`,

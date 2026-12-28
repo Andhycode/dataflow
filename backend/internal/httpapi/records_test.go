@@ -16,6 +16,7 @@ import (
 
 type fakeRecordsService struct {
 	listFn      func(ctx context.Context, params records.ListParams) (records.ListResult, error)
+	countFn     func(ctx context.Context, params records.CountParams) (int64, error)
 	dashboardFn func(ctx context.Context) (records.DashboardResult, error)
 }
 
@@ -24,6 +25,13 @@ func (f *fakeRecordsService) List(ctx context.Context, params records.ListParams
 		return f.listFn(ctx, params)
 	}
 	return records.ListResult{}, nil
+}
+
+func (f *fakeRecordsService) Count(ctx context.Context, params records.CountParams) (int64, error) {
+	if f.countFn != nil {
+		return f.countFn(ctx, params)
+	}
+	return 0, nil
 }
 
 func (f *fakeRecordsService) Dashboard(ctx context.Context) (records.DashboardResult, error) {
@@ -92,8 +100,8 @@ func TestRecordsHandlerSuccess(t *testing.T) {
 						CreatedAt: time.Date(2026, 5, 1, 10, 20, 30, 0, time.UTC),
 					},
 				},
-				HasMore:    true,
-				NextCursor: "cursor-berikutnya",
+				HasMoreForward: true,
+				NextCursor:     "cursor-berikutnya",
 			}, nil
 		},
 	}
@@ -145,9 +153,9 @@ func TestRecordsHandlerSuccess(t *testing.T) {
 			CreatedAt time.Time `json:"created_at"`
 		} `json:"data"`
 		Page struct {
-			Limit      int    `json:"limit"`
-			HasMore    bool   `json:"has_more"`
-			NextCursor string `json:"next_cursor"`
+			Limit          int    `json:"limit"`
+			HasMoreForward bool   `json:"has_more_forward"`
+			NextCursor     string `json:"next_cursor"`
 		} `json:"page"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
@@ -163,7 +171,7 @@ func TestRecordsHandlerSuccess(t *testing.T) {
 	if !got.CreatedAt.Equal(time.Date(2026, 5, 1, 10, 20, 30, 0, time.UTC)) {
 		t.Errorf("created_at = %v", got.CreatedAt)
 	}
-	if body.Page.Limit != 2 || !body.Page.HasMore || body.Page.NextCursor != "cursor-berikutnya" {
+	if body.Page.Limit != 2 || !body.Page.HasMoreForward || body.Page.NextCursor != "cursor-berikutnya" {
 		t.Errorf("page = %+v", body.Page)
 	}
 }
@@ -171,7 +179,7 @@ func TestRecordsHandlerSuccess(t *testing.T) {
 func TestRecordsHandlerEmptyDataIsArray(t *testing.T) {
 	service := &fakeRecordsService{
 		listFn: func(context.Context, records.ListParams) (records.ListResult, error) {
-			return records.ListResult{Records: nil, HasMore: false}, nil
+			return records.ListResult{Records: nil, HasMoreForward: false}, nil
 		},
 	}
 	authService := &fakeAuthService{
@@ -186,9 +194,9 @@ func TestRecordsHandlerEmptyDataIsArray(t *testing.T) {
 	var body struct {
 		Data []json.RawMessage `json:"data"`
 		Page struct {
-			Limit      int    `json:"limit"`
-			HasMore    bool   `json:"has_more"`
-			NextCursor string `json:"next_cursor"`
+			Limit          int    `json:"limit"`
+			HasMoreForward bool   `json:"has_more_forward"`
+			NextCursor     string `json:"next_cursor"`
 		} `json:"page"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
@@ -197,7 +205,7 @@ func TestRecordsHandlerEmptyDataIsArray(t *testing.T) {
 	if body.Data == nil || len(body.Data) != 0 {
 		t.Errorf("data = %#v, want array kosong", body.Data)
 	}
-	if body.Page.Limit != records.DefaultLimit || body.Page.HasMore || body.Page.NextCursor != "" {
+	if body.Page.Limit != records.DefaultLimit || body.Page.HasMoreForward || body.Page.NextCursor != "" {
 		t.Errorf("page = %+v", body.Page)
 	}
 }
@@ -246,6 +254,95 @@ func TestRecordsHandlerValidationErrors(t *testing.T) {
 			rec := performJSONRequest(t, router, http.MethodGet, path, "", "Bearer token-valid")
 			assertAPIError(t, rec, http.StatusBadRequest, "VALIDATION_ERROR")
 		})
+	}
+}
+
+func TestCountRecordsHandlerSuccess(t *testing.T) {
+	var gotParams records.CountParams
+	service := &fakeRecordsService{
+		countFn: func(_ context.Context, params records.CountParams) (int64, error) {
+			gotParams = params
+			return 1500000, nil
+		},
+	}
+	authService := &fakeAuthService{
+		parseTokenFn: func(token string) (int64, error) {
+			if token != "token-valid" {
+				t.Fatalf("token = %q, want token-valid", token)
+			}
+			return 7, nil
+		},
+	}
+	router := NewRouter(fakePinger{}, authService, service)
+
+	rec := performJSONRequest(
+		t,
+		router,
+		http.MethodGet,
+		"/api/v1/records/count?category=electronics&status=active&q=falcon",
+		"",
+		"Bearer token-valid",
+	)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (body=%s)", rec.Code, rec.Body.String())
+	}
+	if gotParams.Category != "electronics" || gotParams.Status != "active" || gotParams.Query != "falcon" {
+		t.Errorf("params ke service = %+v", gotParams)
+	}
+	var body struct {
+		Count int64 `json:"count"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode response: %v (body=%s)", err, rec.Body.String())
+	}
+	if body.Count != 1500000 {
+		t.Errorf("count = %d, want 1500000", body.Count)
+	}
+}
+
+func TestCountRecordsHandlerRequiresAuthAndValidatesParams(t *testing.T) {
+	service := &fakeRecordsService{
+		countFn: func(context.Context, records.CountParams) (int64, error) {
+			t.Fatal("service.Count dipanggil untuk request tidak valid")
+			return 0, nil
+		},
+	}
+	authService := &fakeAuthService{
+		parseTokenFn: func(string) (int64, error) { return 1, nil },
+	}
+	router := NewRouter(fakePinger{}, authService, service)
+
+	rec := performJSONRequest(t, router, http.MethodGet, "/api/v1/records/count", "", "")
+	assertAPIError(t, rec, http.StatusUnauthorized, "UNAUTHORIZED")
+
+	paths := []string{
+		"/api/v1/records/count?category=unknown",
+		"/api/v1/records/count?status=deleted",
+		"/api/v1/records/count?q=ab",
+	}
+	for _, path := range paths {
+		t.Run(path, func(t *testing.T) {
+			rec := performJSONRequest(t, router, http.MethodGet, path, "", "Bearer token-valid")
+			assertAPIError(t, rec, http.StatusBadRequest, "VALIDATION_ERROR")
+		})
+	}
+}
+
+func TestCountRecordsHandlerInternalErrorDoesNotLeak(t *testing.T) {
+	service := &fakeRecordsService{
+		countFn: func(context.Context, records.CountParams) (int64, error) {
+			return 0, errors.New("detail database rahasia")
+		},
+	}
+	authService := &fakeAuthService{
+		parseTokenFn: func(string) (int64, error) { return 1, nil },
+	}
+	router := NewRouter(fakePinger{}, authService, service)
+
+	rec := performJSONRequest(t, router, http.MethodGet, "/api/v1/records/count", "", "Bearer token-valid")
+	assertAPIError(t, rec, http.StatusInternalServerError, "INTERNAL_ERROR")
+	if strings.Contains(rec.Body.String(), "detail database rahasia") {
+		t.Errorf("response membocorkan detail internal: %s", rec.Body.String())
 	}
 }
 

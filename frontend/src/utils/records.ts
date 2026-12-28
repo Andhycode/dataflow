@@ -94,6 +94,32 @@ function countCharacters(value: string): number {
   return Array.from(value).length;
 }
 
+export function getRecordsTotalPages(
+  count: number,
+  pageSize: number = RECORDS_PAGE_SIZE,
+): number | null {
+  if (!Number.isFinite(count) || count < 0 || !Number.isFinite(pageSize) || pageSize <= 0) {
+    return null;
+  }
+  return Math.max(1, Math.ceil(count / pageSize));
+}
+
+export function getLastPageSize(
+  totalCount: number,
+  pageSize: number = RECORDS_PAGE_SIZE,
+): number {
+  if (
+    !Number.isFinite(totalCount) ||
+    totalCount < 0 ||
+    !Number.isFinite(pageSize) ||
+    pageSize <= 0
+  ) {
+    return pageSize;
+  }
+  const remainder = totalCount % pageSize;
+  return remainder === 0 ? pageSize : remainder;
+}
+
 export function getAppliedSearchQuery(value: string): string {
   const trimmed = value.trim();
   const length = countCharacters(trimmed);

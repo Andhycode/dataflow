@@ -129,9 +129,11 @@ func TestRecordsListIntegration(t *testing.T) {
 	type listResponse struct {
 		Data []records.Record `json:"data"`
 		Page struct {
-			Limit      int    `json:"limit"`
-			HasMore    bool   `json:"has_more"`
-			NextCursor string `json:"next_cursor"`
+			Limit          int    `json:"limit"`
+			HasMoreForward bool   `json:"has_more_forward"`
+			HasMoreReverse bool   `json:"has_more_reverse"`
+			NextCursor     string `json:"next_cursor"`
+			PrevCursor     string `json:"prev_cursor"`
 		} `json:"page"`
 	}
 
@@ -156,14 +158,14 @@ func TestRecordsListIntegration(t *testing.T) {
 			}
 			pages++
 			all = append(all, body.Data...)
-			if !body.Page.HasMore {
+			if !body.Page.HasMoreForward {
 				if body.Page.NextCursor != "" {
-					t.Errorf("next_cursor = %q saat has_more=false", body.Page.NextCursor)
+					t.Errorf("next_cursor = %q saat has_more_forward=false", body.Page.NextCursor)
 				}
 				break
 			}
 			if body.Page.NextCursor == "" {
-				t.Fatal("has_more=true tetapi next_cursor kosong")
+				t.Fatal("has_more_forward=true tetapi next_cursor kosong")
 			}
 			values.Set("cursor", body.Page.NextCursor)
 		}
@@ -193,7 +195,7 @@ func TestRecordsListIntegration(t *testing.T) {
 			name:    "created_at asc",
 			sort:    "created_at",
 			order:   "asc",
-			wantIdx: []int{0, 1, 2, 3, 4, 5, 6, 7},
+			wantIdx: []int{1, 0, 2, 3, 4, 5, 6, 7},
 		},
 		{
 			name:    "amount desc",
@@ -236,6 +238,219 @@ func TestRecordsListIntegration(t *testing.T) {
 					t.Errorf("record id %d muncul lebih dari sekali", record.ID)
 				}
 				seen[record.ID] = true
+			}
+		})
+	}
+
+	requestList := func(values url.Values) listResponse {
+		t.Helper()
+		rec := request("/api/v1/records?"+values.Encode(), "Bearer "+token)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200 (body=%s)", rec.Code, rec.Body.String())
+		}
+		var body listResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("decode response: %v (body=%s)", err, rec.Body.String())
+		}
+		return body
+	}
+
+	cloneValues := func(base url.Values) url.Values {
+		cloned := make(url.Values, len(base)+4)
+		for key, values := range base {
+			cloned[key] = append([]string(nil), values...)
+		}
+		return cloned
+	}
+
+	// Lompatan langsung ke halaman terakhir memakai reverse keyset tanpa
+	// cursor dan limit sebesar sisa halaman (totalCount % limit atau limit).
+	lastPageCases := []struct {
+		name               string
+		pageSize           int
+		wantLastLen        int
+		prevHasMoreReverse bool
+	}{
+		{name: "total tidak habis dibagi limit", pageSize: 3, wantLastLen: 2, prevHasMoreReverse: true},
+		{name: "total habis dibagi limit", pageSize: 4, wantLastLen: 4, prevHasMoreReverse: false},
+	}
+	for _, sortCase := range sortTests {
+		for _, pageCase := range lastPageCases {
+			t.Run("last "+sortCase.name+" "+pageCase.name, func(t *testing.T) {
+				lastLen := len(sortCase.wantIdx) % pageCase.pageSize
+				if lastLen == 0 {
+					lastLen = pageCase.pageSize
+				}
+				if lastLen != pageCase.wantLastLen {
+					t.Fatalf("lastPageSize = %d, want %d", lastLen, pageCase.wantLastLen)
+				}
+				lastStart := len(sortCase.wantIdx) - lastLen
+
+				lastValues := url.Values{
+					"q":         {marker},
+					"sort":      {sortCase.sort},
+					"order":     {sortCase.order},
+					"limit":     {fmt.Sprintf("%d", lastLen)},
+					"direction": {"reverse"},
+				}
+				last := requestList(lastValues)
+				if len(last.Data) != lastLen {
+					t.Fatalf("jumlah data halaman terakhir = %d, want %d", len(last.Data), lastLen)
+				}
+				if last.Page.HasMoreForward || last.Page.NextCursor != "" {
+					t.Errorf("halaman terakhir harus tanpa halaman berikutnya: page=%+v", last.Page)
+				}
+				if !last.Page.HasMoreReverse || last.Page.PrevCursor == "" {
+					t.Errorf("halaman terakhir harus punya halaman sebelumnya: page=%+v", last.Page)
+				}
+				for i, record := range last.Data {
+					wantIdx := sortCase.wantIdx[lastStart+i]
+					if record.ID != ids[wantIdx] {
+						t.Errorf("last.data[%d].id = %d, want %d", i, record.ID, ids[wantIdx])
+					}
+					if record.Amount != amounts[wantIdx] {
+						t.Errorf("last.data[%d].amount = %q, want %q", i, record.Amount, amounts[wantIdx])
+					}
+				}
+
+				prevValues := url.Values{
+					"q":         {marker},
+					"sort":      {sortCase.sort},
+					"order":     {sortCase.order},
+					"limit":     {fmt.Sprintf("%d", pageCase.pageSize)},
+					"direction": {"reverse"},
+					"cursor":    {last.Page.PrevCursor},
+				}
+				previous := requestList(prevValues)
+				wantPrevLen := pageCase.pageSize
+				if lastStart < wantPrevLen {
+					wantPrevLen = lastStart
+				}
+				if len(previous.Data) != wantPrevLen {
+					t.Fatalf("jumlah data previous = %d, want %d", len(previous.Data), wantPrevLen)
+				}
+				prevStart := lastStart - wantPrevLen
+				for i, record := range previous.Data {
+					wantIdx := sortCase.wantIdx[prevStart+i]
+					if record.ID != ids[wantIdx] {
+						t.Errorf("previous.data[%d].id = %d, want %d", i, record.ID, ids[wantIdx])
+					}
+				}
+				if previous.Page.HasMoreReverse != pageCase.prevHasMoreReverse {
+					t.Errorf("previous.has_more_reverse = %v, want %v", previous.Page.HasMoreReverse, pageCase.prevHasMoreReverse)
+				}
+				if !previous.Page.HasMoreForward || previous.Page.NextCursor == "" {
+					t.Errorf("previous harus punya halaman berikutnya: page=%+v", previous.Page)
+				}
+				if pageCase.prevHasMoreReverse && previous.Page.PrevCursor == "" {
+					t.Error("previous.prev_cursor kosong padahal masih ada halaman sebelumnya")
+				}
+				if !pageCase.prevHasMoreReverse && previous.Page.PrevCursor != "" {
+					t.Errorf("previous.prev_cursor = %q padahal halaman pertama", previous.Page.PrevCursor)
+				}
+
+				nextValues := cloneValues(prevValues)
+				nextValues.Del("direction")
+				nextValues.Set("limit", fmt.Sprintf("%d", pageCase.pageSize))
+				nextValues.Set("cursor", previous.Page.NextCursor)
+				backToLast := requestList(nextValues)
+				if len(backToLast.Data) != lastLen {
+					t.Fatalf("jumlah data kembali ke halaman terakhir = %d, want %d", len(backToLast.Data), lastLen)
+				}
+				if backToLast.Page.HasMoreForward || backToLast.Page.NextCursor != "" {
+					t.Errorf("berikutnya dari halaman sebelum terakhir harus berhenti di halaman terakhir: page=%+v", backToLast.Page)
+				}
+				for i, record := range backToLast.Data {
+					wantIdx := sortCase.wantIdx[lastStart+i]
+					if record.ID != ids[wantIdx] {
+						t.Errorf("backToLast.data[%d].id = %d, want %d", i, record.ID, ids[wantIdx])
+					}
+				}
+			})
+		}
+	}
+
+	// Last tetap mempertahankan filter, search, sort, dan order aktif.
+	lastFilterCases := []struct {
+		name    string
+		base    url.Values
+		sort    string
+		order   string
+		limit   int
+		wantIdx []int
+	}{
+		{
+			name: "filter dan search aktif",
+			base: url.Values{
+				"q":        {marker},
+				"category": {"electronics"},
+				"status":   {"active"},
+			},
+			sort:    "created_at",
+			order:   "desc",
+			limit:   3,
+			wantIdx: []int{6, 3, 1, 0},
+		},
+		{
+			name:    "search kode exact",
+			base:    url.Values{"q": {codes[2]}},
+			sort:    "amount",
+			order:   "asc",
+			limit:   20,
+			wantIdx: []int{2},
+		},
+	}
+	for _, tt := range lastFilterCases {
+		t.Run("last "+tt.name, func(t *testing.T) {
+			lastLen := len(tt.wantIdx) % tt.limit
+			if lastLen == 0 {
+				lastLen = tt.limit
+			}
+			lastStart := len(tt.wantIdx) - lastLen
+			lastValues := cloneValues(tt.base)
+			lastValues.Set("sort", tt.sort)
+			lastValues.Set("order", tt.order)
+			lastValues.Set("limit", fmt.Sprintf("%d", lastLen))
+			lastValues.Set("direction", "reverse")
+
+			last := requestList(lastValues)
+			if len(last.Data) != lastLen {
+				t.Fatalf("jumlah data halaman terakhir = %d, want %d", len(last.Data), lastLen)
+			}
+			if last.Page.HasMoreForward || last.Page.NextCursor != "" {
+				t.Errorf("halaman terakhir = %+v, want has_more_forward=false", last.Page)
+			}
+			for i, record := range last.Data {
+				if record.ID != ids[tt.wantIdx[lastStart+i]] {
+					t.Errorf("last.data[%d].id = %d, want %d", i, record.ID, ids[tt.wantIdx[lastStart+i]])
+				}
+			}
+			if lastStart == 0 {
+				if last.Page.HasMoreReverse || last.Page.PrevCursor != "" {
+					t.Errorf("halaman terakhir satu-satunya = %+v, want tanpa prev", last.Page)
+				}
+				return
+			}
+			if !last.Page.HasMoreReverse || last.Page.PrevCursor == "" {
+				t.Errorf("halaman terakhir = %+v, want prev_cursor", last.Page)
+			}
+			prevValues := cloneValues(lastValues)
+			prevValues.Set("limit", fmt.Sprintf("%d", tt.limit))
+			prevValues.Set("cursor", last.Page.PrevCursor)
+			previous := requestList(prevValues)
+			prevStart := lastStart - len(previous.Data)
+			if len(previous.Data) == 0 || prevStart < 0 {
+				t.Fatalf("jumlah data previous = %d, lastStart = %d", len(previous.Data), lastStart)
+			}
+			for i, record := range previous.Data {
+				if record.ID != ids[tt.wantIdx[prevStart+i]] {
+					t.Errorf("previous.data[%d].id = %d, want %d", i, record.ID, ids[tt.wantIdx[prevStart+i]])
+				}
+			}
+			for _, record := range previous.Data {
+				if record.Category != tt.base.Get("category") && tt.base.Get("category") != "" {
+					t.Errorf("filter category berubah: %q", record.Category)
+				}
 			}
 		})
 	}
@@ -420,7 +635,7 @@ func TestRecordsListIntegration(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &emptyPage); err != nil {
 		t.Fatalf("decode response kosong: %v", err)
 	}
-	if len(emptyPage.Data) != 0 || emptyPage.Page.HasMore || emptyPage.Page.NextCursor != "" {
+	if len(emptyPage.Data) != 0 || emptyPage.Page.HasMoreForward || emptyPage.Page.NextCursor != "" {
 		t.Errorf("kombinasi kosong = data %d, page %+v; want data kosong", len(emptyPage.Data), emptyPage.Page)
 	}
 
@@ -434,6 +649,36 @@ func TestRecordsListIntegration(t *testing.T) {
 		t.Errorf("pencarian code exact = %+v (pages=%d), want record id %d", got, pages, ids[2])
 	}
 
+	// Count mengikuti filter dan semantik pencarian list (kode exact atau nama).
+	countTests := []struct {
+		name   string
+		values url.Values
+		want   int64
+	}{
+		{name: "semua marker", values: url.Values{"q": {marker}}, want: int64(len(insertRows))},
+		{name: "kategori electronics", values: url.Values{"q": {marker}, "category": {"electronics"}}, want: 5},
+		{name: "electronics active", values: url.Values{"q": {marker}, "category": {"electronics"}, "status": {"active"}}, want: 4},
+		{name: "kode exact", values: url.Values{"q": {codes[2]}}, want: 1},
+		{name: "kombinasi kosong", values: url.Values{"q": {marker}, "category": {"electronics"}, "status": {"pending"}}, want: 0},
+	}
+	for _, tt := range countTests {
+		t.Run("count "+tt.name, func(t *testing.T) {
+			rec := request("/api/v1/records/count?"+tt.values.Encode(), "Bearer "+token)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, want 200 (body=%s)", rec.Code, rec.Body.String())
+			}
+			var body struct {
+				Count int64 `json:"count"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+				t.Fatalf("decode count: %v (body=%s)", err, rec.Body.String())
+			}
+			if body.Count != tt.want {
+				t.Errorf("count = %d, want %d", body.Count, tt.want)
+			}
+		})
+	}
+
 	// Validasi parameter dan cursor invalid.
 	invalidPaths := []string{
 		"/api/v1/records?limit=0",
@@ -442,6 +687,7 @@ func TestRecordsListIntegration(t *testing.T) {
 		"/api/v1/records?status=deleted",
 		"/api/v1/records?q=ab",
 		"/api/v1/records?cursor=bukan-cursor",
+		"/api/v1/records?direction=sideways",
 	}
 	for _, path := range invalidPaths {
 		rec := request(path, "Bearer "+token)
@@ -536,7 +782,7 @@ func TestRecordsListIntegration(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &amountSecondPage); err != nil {
 		t.Fatalf("decode halaman kedua amount: %v", err)
 	}
-	if len(amountSecondPage.Data) != 2 || amountSecondPage.Page.HasMore || amountSecondPage.Page.NextCursor != "" {
+	if len(amountSecondPage.Data) != 2 || amountSecondPage.Page.HasMoreForward || amountSecondPage.Page.NextCursor != "" {
 		t.Fatalf("halaman kedua amount = %d data, page=%+v; want 2 data tanpa halaman berikutnya", len(amountSecondPage.Data), amountSecondPage.Page)
 	}
 	if amountSecondPage.Data[0].ID != ids[3] || amountSecondPage.Data[1].ID != ids[0] {
